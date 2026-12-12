@@ -1,0 +1,331 @@
+package com.grabbit.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+public class MainActivity extends Activity {
+
+    private static final int REQ_LOGIN = 11;
+    private static final int REQ_PERM = 12;
+
+    private WebView web;
+    private InstaApi api;
+    private SharedPreferences settings;
+    private final ExecutorService apiPool = Executors.newCachedThreadPool();
+    private ThreadPoolExecutor dlPool;
+    private String pendingShared = "";
+    private String lastClip = "";
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().setStatusBarColor(Color.parseColor("#0B0A14"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0B0A14"));
+        getWindow().getDecorView().setSystemUiVisibility(0);
+
+        api = new InstaApi(this);
+        settings = getSharedPreferences("settings", MODE_PRIVATE);
+        dlPool = newPool(settings.getInt("concurrency", 3));
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#0B0A14"));
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(true);
+        ws.setAllowContentAccess(false);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return true; // the UI never navigates away
+            }
+        });
+        setContentView(web);
+        web.loadUrl("file:///android_asset/index.html");
+
+        handleIntent(getIntent());
+
+        if (Build.VERSION.SDK_INT < 29
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_PERM);
+        }
+    }
+
+    private ThreadPoolExecutor newPool(int n) {
+        n = Math.max(1, Math.min(8, n));
+        return new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+        if (!pendingShared.isEmpty()) {
+            callJs("__shared", pendingShared);
+            pendingShared = "";
+        }
+    }
+
+    private void handleIntent(Intent i) {
+        if (i == null) return;
+        if (Intent.ACTION_SEND.equals(i.getAction())) {
+            String t = i.getStringExtra(Intent.EXTRA_TEXT);
+            if (t != null) pendingShared = t;
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) pushClip();
+    }
+
+    private void pushClip() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        try {
+            if (cm != null && cm.hasPrimaryClip()) {
+                ClipData d = cm.getPrimaryClip();
+                if (d != null && d.getItemCount() > 0 && d.getItemAt(0).getText() != null) {
+                    String t = d.getItemAt(0).getText().toString();
+                    if (!t.equals(lastClip)) {
+                        lastClip = t;
+                        callJs("__clip", t);
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_LOGIN) {
+            callJs("__state", stateJson());
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("window.__back ? window.__back() : false", new android.webkit.ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (!"true".equals(v)) finish();
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        apiPool.shutdownNow();
+        dlPool.shutdown();
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private String stateJson() {
+        try {
+            return new JSONObject()
+                    .put("loggedIn", api.isLoggedIn())
+                    .put("username", api.username())
+                    .toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private void callJs(final String fn, final String... args) {
+        StringBuilder sb = new StringBuilder("window.").append(fn).append("&&window.").append(fn).append("(");
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(JSONObject.quote(args[i] == null ? "" : args[i]));
+        }
+        sb.append(")");
+        final String js = sb.toString();
+        runOnUiThread(new Runnable() {
+            @Override public void run() { web.evaluateJavascript(js, null); }
+        });
+    }
+
+    private static String err(String msg) {
+        try {
+            return new JSONObject().put("ok", false).put("error", msg).toString();
+        } catch (Exception e) {
+            return "{\"ok\":false}";
+        }
+    }
+
+    // ------------------------------------------------------------------ JS bridge
+
+    private class Bridge {
+
+        @JavascriptInterface
+        public String getState() { return stateJson(); }
+
+        @JavascriptInterface
+        public String pendingShared() {
+            String s = pendingShared;
+            pendingShared = "";
+            return s;
+        }
+
+        @JavascriptInterface
+        public void login() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    startActivityForResult(new Intent(MainActivity.this, LoginActivity.class), REQ_LOGIN);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void logout() {
+            api.clearSession();
+            android.webkit.CookieManager.getInstance().removeAllCookies(null);
+            callJs("__state", stateJson());
+        }
+
+        @JavascriptInterface
+        public int getConcurrency() { return settings.getInt("concurrency", 3); }
+
+        @JavascriptInterface
+        public void setConcurrency(int n) {
+            n = Math.max(1, Math.min(8, n));
+            settings.edit().putInt("concurrency", n).apply();
+            ThreadPoolExecutor old = dlPool;
+            dlPool = newPool(n);
+            old.shutdown();
+        }
+
+        @JavascriptInterface
+        public void resolve(final String reqId, final String input) {
+            apiPool.execute(new Runnable() {
+                @Override public void run() {
+                    String out;
+                    try {
+                        JSONObject d = api.resolve(input);
+                        out = new JSONObject().put("ok", true).put("data", d).toString();
+                    } catch (InstaApi.ApiException e) {
+                        out = err(e.getMessage());
+                    } catch (java.io.IOException e) {
+                        out = err("اتصال اینترنت/VPN را بررسی کن");
+                    } catch (Exception e) {
+                        out = err("خطا: " + e.getMessage());
+                    }
+                    callJs("__res", reqId, out);
+                }
+            });
+        }
+
+        /** items: [{id,url,name,kind}] */
+        @JavascriptInterface
+        public void download(String itemsJson) {
+            try {
+                JSONArray arr = new JSONArray(itemsJson);
+                for (int i = 0; i < arr.length(); i++) {
+                    final JSONObject it = arr.getJSONObject(i);
+                    final String id = it.getString("id");
+                    callJs("__dl", id, "queued", "");
+                    dlPool.execute(new Runnable() {
+                        @Override public void run() {
+                            callJs("__dl", id, "start", "");
+                            try {
+                                Downloader.save(MainActivity.this, it.getString("url"),
+                                        it.getString("name"), "video".equals(it.optString("kind")));
+                                callJs("__dl", id, "done", "");
+                            } catch (Exception e) {
+                                callJs("__dl", id, "error", String.valueOf(e.getMessage()));
+                            }
+                        }
+                    });
+                }
+            } catch (Exception e) {
+                toast("خطا در شروع دانلود");
+            }
+        }
+
+        @JavascriptInterface
+        public void copy(String text) {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                lastClip = text;
+                cm.setPrimaryClip(ClipData.newPlainText("link", text));
+            }
+        }
+
+        @JavascriptInterface
+        public void toast(final String msg) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void share(String text) {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+
+        @JavascriptInterface
+        public void openUrl(String url) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void openGallery() {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setType("image/*");
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                toast("Pictures/Grabbit  ·  Movies/Grabbit");
+            }
+        }
+
+        @JavascriptInterface
+        public void ready() {
+            lastClip = "";
+            runOnUiThread(new Runnable() {
+                @Override public void run() { pushClip(); }
+            });
+            if (!pendingShared.isEmpty()) {
+                callJs("__shared", pendingShared);
+                pendingShared = "";
+            }
+        }
+    }
+}
