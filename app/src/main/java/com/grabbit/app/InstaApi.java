@@ -181,13 +181,17 @@ public class InstaApi {
     private static class Resp { int code; String body; String finalUrl; }
 
     private Resp request(String urlStr, boolean useCookies, boolean apiHeaders) throws IOException, ApiException {
+        return request(urlStr, useCookies, apiHeaders, UA);
+    }
+
+    private Resp request(String urlStr, boolean useCookies, boolean apiHeaders, String ua) throws IOException, ApiException {
         boolean authed = useCookies && isLoggedIn();
         gate(authed);
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
         c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("User-Agent", ua);
         c.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
         if (apiHeaders) {
             c.setRequestProperty("X-IG-App-ID", APP_ID);
@@ -344,9 +348,16 @@ public class InstaApi {
         return id.toString();
     }
 
+    /** Lets the app run a hidden WebView (a real browser) to read a page. Set by MainActivity. */
+    public interface WebScraper { String scrape(String url); }
+    private static volatile WebScraper scraper;
+    public static void setWebScraper(WebScraper s) { scraper = s; }
+
     /**
-     * Public posts/reels are read WITHOUT any account first (Instagram's public embed page).
-     * Only if that fails, and you are logged in, the account is used.
+     * Public posts/reels are read WITHOUT any account first:
+     *   1. Instagram's public embed page   2. the normal page    3. the page as a link-preview bot sees it (og: tags)
+     *   4. a hidden browser that renders the embed page.
+     * Only if all fail, and you are logged in, the account is used.
      */
     private JSONObject post(String code) throws Exception {
         try {
@@ -361,94 +372,289 @@ public class InstaApi {
         return postApi(code);
     }
 
+    private static final String BOT_UA = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+
+    private static String flags(String h) {
+        StringBuilder f = new StringBuilder("[");
+        String[][] keys = {{"contextJSON", "ctx"}, {"xdt_shortcode_media", "xdt"}, {"shortcode_media", "sm"},
+                {"video_versions", "vv"}, {"image_versions2", "iv"}, {"display_url", "du"},
+                {"og:video", "ogv"}, {"og:image", "ogi"}, {"application/json", "sjs"}};
+        for (String[] k : keys) if (h.contains(k[0])) f.append(k[1]).append(' ');
+        return f.append("]").toString();
+    }
+
     private JSONObject postAnonymous(String code) throws Exception {
         String safe = code.length() > 11 ? code.substring(0, 11) : code;
-        Resp r = request(BASE + "/p/" + safe + "/embed/captioned/", false, false);
-        if (r.code != 200 || r.finalUrl.contains("/accounts/login")) return null;
-        String html = r.body;
-
-        JSONObject sm = embedMedia(html);
-        lastDebug = lastDebug + " json=" + (sm != null ? "yes" : "no") + " len=" + html.length();
-        JSONArray items = new JSONArray();
-        String owner = "instagram";
-        String caption = "";
-        String ownerPic = "";
-        boolean isVideo = false;
-
-        if (sm != null) {
-            JSONObject ow = sm.optJSONObject("owner");
-            if (ow != null) {
-                owner = ow.optString("username", owner);
-                ownerPic = ow.optString("profile_pic_url", "");
+        String[] pages = {BASE + "/p/" + safe + "/embed/captioned/", BASE + "/p/" + safe + "/", BASE + "/p/" + safe + "/"};
+        String[] uas = {UA, UA, BOT_UA};
+        StringBuilder dbg = new StringBuilder();
+        for (int k = 0; k < pages.length; k++) {
+            Resp r;
+            try {
+                r = request(pages[k], false, false, uas[k]);
+            } catch (ApiException e) {
+                dbg.append(k).append(':').append(e.code).append(" | ");
+                continue;
+            } catch (IOException e) {
+                dbg.append(k).append(":io | ");
+                continue;
             }
-            JSONObject cp = sm.optJSONObject("edge_media_to_caption");
-            JSONArray ce = cp == null ? null : cp.optJSONArray("edges");
-            if (ce != null && ce.length() > 0) {
-                JSONObject n0 = ce.getJSONObject(0).optJSONObject("node");
-                if (n0 != null) caption = n0.optString("text", "");
-            }
-            isVideo = sm.optBoolean("is_video");
-            collectGql(sm, owner + "_" + safe, items, new int[]{0});
-        } else {
-            // last resort: the page's <img> (works for single photos only)
-            if (html.contains("EmbeddedMediaVideo") || html.contains("video_url")) return null;
-            Matcher im = Pattern.compile("class=\"EmbeddedMediaImage\"[^>]*?src=\"([^\"]+)\"").matcher(html);
-            if (!im.find()) return null;
-            String u = im.group(1).replace("&amp;", "&");
-            Matcher om = Pattern.compile("class=\"UsernameText\"[^>]*>([^<]+)<").matcher(html);
-            if (om.find()) owner = om.group(1).trim();
-            JSONObject o = new JSONObject();
-            o.put("id", owner + "_" + safe + "_1");
-            o.put("kind", "image");
-            o.put("url", u);
-            o.put("thumb", u);
-            o.put("name", owner + "_" + safe + "_1.jpg");
-            items.put(o);
+            boolean login = r.finalUrl.contains("/accounts/login");
+            dbg.append(k).append(':').append(r.code).append(login ? "L" : "").append(" len=")
+                    .append(r.body.length()).append(' ').append(flags(r.body)).append(" | ");
+            if (r.code != 200 || login) continue;
+            JSONObject out = fromHtml(r.body, safe);
+            if (out != null) { lastDebug = dbg.toString(); return out; }
         }
-        if (items.length() == 0) return null;
+        // hidden browser: renders the embed page like Chrome and reads the real <video>/<img>
+        WebScraper sc = scraper;
+        if (sc != null) {
+            String js = sc.scrape(BASE + "/p/" + safe + "/embed/captioned/");
+            dbg.append("web:").append(js == null ? "none" : "got");
+            if (js != null) {
+                JSONObject out = fromScrape(js, safe);
+                if (out != null) { lastDebug = dbg.toString(); return out; }
+            }
+        }
+        lastDebug = dbg.toString();
+        return null;
+    }
 
+    private JSONObject wrap(String owner, String ownerPic, String caption, JSONArray items, boolean video, String code) throws JSONException {
         JSONObject out = new JSONObject();
-        out.put("type", isVideo ? "reel" : "post");
+        out.put("type", video ? "reel" : "post");
         out.put("title", "@" + owner);
         out.put("owner", owner);
         out.put("ownerPic", ownerPic);
         out.put("caption", caption);
         out.put("items", items);
         out.put("anonymous", true);
-        out.put("link", "https://www.instagram.com/p/" + safe + "/");
+        out.put("link", "https://www.instagram.com/p/" + code + "/");
         return out;
     }
 
-    /** Finds the shortcode_media JSON inside the embed page (two known layouts). */
-    private static JSONObject embedMedia(String html) {
+    /** Result of the hidden-browser scrape: {"v":[videoUrls],"i":[imageUrls],"o":"username"} */
+    private JSONObject fromScrape(String json, String code) {
         try {
-            Matcher m = Pattern.compile("\"contextJSON\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(html);
-            if (m.find()) {
-                String inner = new JSONObject("{\"v\":\"" + m.group(1) + "\"}").getString("v");
-                JSONObject ctx = new JSONObject(inner);
-                JSONObject gql = ctx.optJSONObject("gql_data");
-                JSONObject sm = gql == null ? null : gql.optJSONObject("shortcode_media");
-                if (sm == null) sm = ctx.optJSONObject("shortcode_media");
-                if (sm != null) return sm;
+            JSONObject o = new JSONObject(json);
+            JSONArray v = o.optJSONArray("v");
+            JSONArray im = o.optJSONArray("i");
+            String owner = o.optString("o", "").trim().replace("@", "");
+            if (owner.isEmpty()) owner = "instagram";
+            String poster = (im != null && im.length() > 0) ? im.getString(0) : "";
+            JSONArray items = new JSONArray();
+            if (v != null && v.length() > 0) {
+                for (int i = 0; i < v.length(); i++) {
+                    String u = v.getString(i);
+                    JSONObject it = new JSONObject();
+                    it.put("id", owner + "_" + code + "_" + (i + 1));
+                    it.put("kind", "video");
+                    it.put("url", u);
+                    it.put("thumb", poster.isEmpty() ? u : poster);
+                    it.put("name", owner + "_" + code + "_" + (i + 1) + ".mp4");
+                    items.put(it);
+                }
+            } else if (im != null) {
+                for (int i = 0; i < im.length(); i++) {
+                    String u = im.getString(i);
+                    JSONObject it = new JSONObject();
+                    it.put("id", owner + "_" + code + "_" + (i + 1));
+                    it.put("kind", "image");
+                    it.put("url", u);
+                    it.put("thumb", u);
+                    it.put("name", owner + "_" + code + "_" + (i + 1) + ".jpg");
+                    items.put(it);
+                }
             }
-        } catch (Exception ignored) { }
+            if (items.length() == 0) return null;
+            return wrap(owner, "", "", items, v != null && v.length() > 0, code);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Try every known layout inside a downloaded page. */
+    private JSONObject fromHtml(String html, String code) {
         try {
-            int i = html.indexOf("__additionalDataLoaded('extra',");
-            if (i >= 0) {
-                String rest = html.substring(i + "__additionalDataLoaded('extra',".length());
-                Object v = new org.json.JSONTokener(rest).nextValue();
-                if (v instanceof JSONObject) {
-                    JSONObject ex = (JSONObject) v;
-                    JSONObject sm = ex.optJSONObject("shortcode_media");
-                    if (sm == null) {
-                        JSONObject g = ex.optJSONObject("graphql");
-                        if (g != null) sm = g.optJSONObject("shortcode_media");
+            JSONObject media = null;
+            for (JSONObject cand : jsonCandidates(html)) {
+                media = findMedia(cand, code);
+                if (media != null) break;
+            }
+            if (media != null) {
+                JSONArray items = new JSONArray();
+                String owner = "instagram", ownerPic = "", caption = "";
+                boolean api = media.has("image_versions2") || media.has("video_versions") || media.has("carousel_media");
+                JSONObject ow = media.optJSONObject("owner");
+                if (ow == null) ow = media.optJSONObject("user");
+                if (ow != null) {
+                    owner = ow.optString("username", owner);
+                    ownerPic = ow.optString("profile_pic_url", "");
+                }
+                if (api) {
+                    JSONObject cp = media.optJSONObject("caption");
+                    if (cp != null) caption = cp.optString("text", "");
+                    collect(media, owner + "_" + code, items, new int[]{0});
+                } else {
+                    JSONObject cp = media.optJSONObject("edge_media_to_caption");
+                    JSONArray ce = cp == null ? null : cp.optJSONArray("edges");
+                    if (ce != null && ce.length() > 0) {
+                        JSONObject n0 = ce.getJSONObject(0).optJSONObject("node");
+                        if (n0 != null) caption = n0.optString("text", "");
                     }
-                    if (sm != null) return sm;
+                    collectGql(media, owner + "_" + code, items, new int[]{0});
+                }
+                if (items.length() > 0) {
+                    boolean vid = false;
+                    for (int i = 0; i < items.length(); i++) if ("video".equals(items.getJSONObject(i).optString("kind"))) vid = true;
+                    return wrap(owner, ownerPic, caption, items, vid, code);
                 }
             }
         } catch (Exception ignored) { }
+        try {
+            return fromOg(html, code);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---- JSON blocks inside a page -------------------------------------------------
+
+    private static List<JSONObject> jsonCandidates(String html) {
+        List<JSONObject> out = new ArrayList<>();
+        // (a) embed layout: "contextJSON":"{...escaped json...}"
+        try {
+            int i = html.indexOf("\"contextJSON\"");
+            if (i >= 0) {
+                int q = html.indexOf('"', html.indexOf(':', i) + 1);
+                if (q > 0) {
+                    int j = q + 1;
+                    int len = html.length();
+                    while (j < len) {
+                        char c = html.charAt(j);
+                        if (c == '\\') j += 2;
+                        else if (c == '"') break;
+                        else j++;
+                    }
+                    String raw = html.substring(q + 1, Math.min(j, len));
+                    String inner = new JSONObject("{\"v\":\"" + raw + "\"}").getString("v");
+                    out.add(new JSONObject(inner));
+                }
+            }
+        } catch (Exception ignored) { }
+        // (b) older embed layout
+        try {
+            String key = "__additionalDataLoaded('extra',";
+            int i = html.indexOf(key);
+            if (i >= 0) {
+                Object v = new org.json.JSONTokener(html.substring(i + key.length())).nextValue();
+                if (v instanceof JSONObject) out.add((JSONObject) v);
+            }
+        } catch (Exception ignored) { }
+        // (c) <script type="application/json"> data blocks of the normal page
+        try {
+            int pos = 0, count = 0;
+            while (count < 60) {
+                int s0 = html.indexOf("<script type=\"application/json\"", pos);
+                if (s0 < 0) break;
+                int gt = html.indexOf('>', s0);
+                int end = html.indexOf("</script>", gt);
+                if (gt < 0 || end < 0) break;
+                String body = html.substring(gt + 1, end);
+                pos = end + 9;
+                count++;
+                if (body.contains("video_versions") || body.contains("image_versions2")
+                        || body.contains("display_url") || body.contains("shortcode_media")) {
+                    try {
+                        Object v = new org.json.JSONTokener(body).nextValue();
+                        if (v instanceof JSONObject) out.add((JSONObject) v);
+                    } catch (Exception ignored) { }
+                }
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** Depth-first search for the media object that belongs to this shortcode. */
+    private static JSONObject findMedia(Object node, String code) {
+        JSONObject[] fallback = {null};
+        JSONObject hit = dfs(node, code, fallback, 0);
+        return hit != null ? hit : fallback[0];
+    }
+
+    private static JSONObject dfs(Object node, String code, JSONObject[] fallback, int depth) {
+        if (depth > 40) return null;
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            for (String k : new String[]{"xdt_shortcode_media", "shortcode_media"}) {
+                JSONObject sm = o.optJSONObject(k);
+                if (sm != null) return sm;
+            }
+            boolean media = o.has("image_versions2") || o.has("video_versions") || o.has("carousel_media");
+            if (media) {
+                String c = o.optString("code", "");
+                if (c.equals(code)) return o;
+                if (c.isEmpty() && fallback[0] == null && (o.has("pk") || o.has("id"))) fallback[0] = o;
+            }
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                Object ch = o.opt(it.next());
+                if (ch instanceof JSONObject || ch instanceof JSONArray) {
+                    JSONObject r = dfs(ch, code, fallback, depth + 1);
+                    if (r != null) return r;
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                Object ch = a.opt(i);
+                if (ch instanceof JSONObject || ch instanceof JSONArray) {
+                    JSONObject r = dfs(ch, code, fallback, depth + 1);
+                    if (r != null) return r;
+                }
+            }
+        }
         return null;
+    }
+
+    // ---- link-preview (Open Graph) fallback -----------------------------------------
+
+    private static String unescapeHtml(String s) {
+        return s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'")
+                .replace("&#x2F;", "/").replace("&lt;", "<").replace("&gt;", ">");
+    }
+
+    private static String metaContent(String html, String prop) {
+        Matcher m = Pattern.compile("<meta\\s+[^>]*>").matcher(html);
+        while (m.find()) {
+            String tag = m.group();
+            if (tag.contains("\"" + prop + "\"") || tag.contains("'" + prop + "'")) {
+                Matcher c = Pattern.compile("content=(?:\"([^\"]*)\"|'([^']*)')").matcher(tag);
+                if (c.find()) return unescapeHtml(c.group(1) != null ? c.group(1) : c.group(2));
+            }
+        }
+        return "";
+    }
+
+    private JSONObject fromOg(String html, String code) throws JSONException {
+        String video = metaContent(html, "og:video:secure_url");
+        if (video.isEmpty()) video = metaContent(html, "og:video");
+        String image = metaContent(html, "og:image");
+        if (video.isEmpty() && image.isEmpty()) return null;
+        String title = metaContent(html, "og:title");
+        String owner = "instagram";
+        Matcher t = Pattern.compile("^(.*?)\\s+on Instagram").matcher(title);
+        if (t.find() && !t.group(1).trim().isEmpty()) owner = t.group(1).trim().replace(" ", "_");
+        JSONArray items = new JSONArray();
+        JSONObject it = new JSONObject();
+        boolean isVideo = !video.isEmpty();
+        it.put("id", owner + "_" + code + "_1");
+        it.put("kind", isVideo ? "video" : "image");
+        it.put("url", isVideo ? video : image);
+        it.put("thumb", image.isEmpty() ? video : image);
+        it.put("name", owner + "_" + code + "_1" + (isVideo ? ".mp4" : ".jpg"));
+        items.put(it);
+        return wrap(owner, "", metaContent(html, "og:description"), items, isVideo, code);
     }
 
     private void collectGql(JSONObject node, String base, JSONArray out, int[] n) throws JSONException {

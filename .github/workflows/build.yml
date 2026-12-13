@@ -26,26 +26,41 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.GRABBIT_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/grabbit.jks"
+            echo "GRABBIT_KS_FILE=$RUNNER_TEMP/grabbit.jks" >> "$GITHUB_ENV"
+            echo "GRABBIT_KS_PASS=${{ secrets.GRABBIT_KS_PASS }}" >> "$GITHUB_ENV"
+            echo "GRABBIT_KEY_ALIAS=grabbit" >> "$GITHUB_ENV"
+            echo "GRABBIT_KEY_PASS=${{ secrets.GRABBIT_KS_PASS }}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key secrets found - APK is signed with a temporary key and will NOT update over older installs."
+          fi
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Grabbit-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Name the APK (version + date)
+        run: |
+          VER=$(grep -oP 'versionName "\K[^"]+' app/build.gradle)
+          DAY=$(date -u +%Y-%m-%d)
+          echo "APK_NAME=Grabbit-v${VER}-${DAY}.apk" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/release/app-release.apk "/tmp/Grabbit-v${VER}-${DAY}.apk"
 
       - name: Publish APK (release + apk branch)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk /tmp/Grabbit.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest /tmp/Grabbit.apk --title "Grabbit (latest build)" --notes "Debug APK built from $GITHUB_SHA"
+          gh release create latest "/tmp/${APK_NAME}" --title "Grabbit (latest build)" --notes "Built from $GITHUB_SHA"
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git checkout --orphan apk
           git rm -rf . > /dev/null
-          cp /tmp/Grabbit.apk Grabbit.apk
+          cp "/tmp/${APK_NAME}" Grabbit.apk
           git add Grabbit.apk
           git commit -m "APK build $GITHUB_SHA"
           git push -f origin apk

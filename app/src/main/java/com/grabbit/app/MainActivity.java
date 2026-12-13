@@ -50,6 +50,9 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
 
         api = new InstaApi(this);
+        InstaApi.setWebScraper(new InstaApi.WebScraper() {
+            @Override public String scrape(String url) { return scrapeWithWebView(url); }
+        });
         settings = getSharedPreferences("settings", MODE_PRIVATE);
         dlPool = newPool(settings.getInt("concurrency", 2));
 
@@ -151,6 +154,80 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private static final String EXTRACT_JS =
+            "(function(){var v=[],im=[];"
+            + "document.querySelectorAll('video').forEach(function(e){var s=e.currentSrc||e.src;"
+            + "if(!s){var so=e.querySelector('source');s=so&&so.src}"
+            + "if(s&&s.indexOf('blob:')!==0&&v.indexOf(s)<0)v.push(s)});"
+            + "document.querySelectorAll('img').forEach(function(e){var s=e.currentSrc||e.src;"
+            + "if(s&&(e.naturalWidth>=300||e.width>=300)&&/cdninstagram|fbcdn/.test(s)&&im.indexOf(s)<0)im.push(s)});"
+            + "var o=document.querySelector('.UsernameText,.Username');"
+            + "return JSON.stringify({v:v,i:im,o:o?o.textContent:''});})()";
+
+    /** Renders a page in a hidden browser and returns {"v":[videos],"i":[images],"o":"user"} or null. */
+    private String scrapeWithWebView(final String pageUrl) {
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        final String[] result = {null};
+        final WebView[] holder = new WebView[1];
+        final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                final WebView w = new WebView(MainActivity.this);
+                holder[0] = w;
+                WebSettings ws = w.getSettings();
+                ws.setJavaScriptEnabled(true);
+                ws.setDomStorageEnabled(true);
+                ws.setMediaPlaybackRequiresUserGesture(true);
+                ws.setUserAgentString(InstaApi.UA);
+                final Runnable poll = new Runnable() {
+                    int tries = 0;
+                    @Override public void run() {
+                        if (result[0] != null || tries++ > 14) { latch.countDown(); return; }
+                        final Runnable self = this;
+                        w.evaluateJavascript(EXTRACT_JS, new android.webkit.ValueCallback<String>() {
+                            @Override public void onReceiveValue(String value) {
+                                try {
+                                    Object o = new org.json.JSONTokener(value).nextValue();
+                                    if (o instanceof String) {
+                                        JSONObject j = new JSONObject((String) o);
+                                        if (j.optJSONArray("v").length() > 0 || j.optJSONArray("i").length() > 0) {
+                                            result[0] = (String) o;
+                                            latch.countDown();
+                                            return;
+                                        }
+                                    }
+                                } catch (Exception ignored) { }
+                                ui.postDelayed(self, 700);
+                            }
+                        });
+                    }
+                };
+                final boolean[] started = {false};
+                w.setWebViewClient(new WebViewClient() {
+                    @Override public void onPageFinished(WebView v, String u) {
+                        if (!started[0]) { started[0] = true; ui.postDelayed(poll, 800); }
+                    }
+                });
+                w.loadUrl(pageUrl);
+            }
+        });
+        try {
+            latch.await(16, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                ui.removeCallbacksAndMessages(null);
+                if (holder[0] != null) {
+                    holder[0].stopLoading();
+                    holder[0].destroy();
+                }
+            }
+        });
+        return result[0];
+    }
 
     /** Instagram "share" links redirect to the real post. A hidden WebView follows that exactly like a browser. */
     private String resolveShareWithWebView(final String shareUrl) {
@@ -269,6 +346,15 @@ public class MainActivity extends Activity {
             ThreadPoolExecutor old = dlPool;
             dlPool = newPool(n);
             old.shutdown();
+        }
+
+        @JavascriptInterface
+        public String getVersion() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "";
+            }
         }
 
         @JavascriptInterface
