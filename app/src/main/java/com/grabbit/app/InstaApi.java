@@ -275,6 +275,7 @@ public class InstaApi {
                 case "highlights": return userHighlights(val);
                 case "highlight": return highlightItems(val);
                 case "profile": return profile(val);
+                case "posts": return morePosts(val);
                 default: throw BAD_LINK;
             }
         }
@@ -467,7 +468,7 @@ public class InstaApi {
                 }
             }
             if (items.length() == 0) return null;
-            return wrap(owner, "", "", items, v != null && v.length() > 0, code);
+            return wrap(owner, "", o.optString("c", "").trim(), items, v != null && v.length() > 0, code);
         } catch (Exception e) {
             return null;
         }
@@ -636,6 +637,16 @@ public class InstaApi {
         return "";
     }
 
+    /** og:title looks like  Name on Instagram: "caption"  ; og:description like  12 likes - user on date: "caption" */
+    private static String ogCaption(String title, String desc) {
+        for (String src : new String[]{title, desc}) {
+            if (src == null) continue;
+            Matcher m = Pattern.compile("(?s):\\s*[\"\u201C](.*)[\"\u201D]\\.?\\s*$").matcher(src);
+            if (m.find()) return m.group(1).trim();
+        }
+        return "";
+    }
+
     private JSONObject fromOg(String html, String code) throws JSONException {
         String video = metaContent(html, "og:video:secure_url");
         if (video.isEmpty()) video = metaContent(html, "og:video");
@@ -654,7 +665,7 @@ public class InstaApi {
         it.put("thumb", image.isEmpty() ? video : image);
         it.put("name", owner + "_" + code + "_1" + (isVideo ? ".mp4" : ".jpg"));
         items.put(it);
-        return wrap(owner, "", metaContent(html, "og:description"), items, isVideo, code);
+        return wrap(owner, "", ogCaption(title, metaContent(html, "og:description")), items, isVideo, code);
     }
 
     private void collectGql(JSONObject node, String base, JSONArray out, int[] n) throws JSONException {
@@ -787,13 +798,18 @@ public class InstaApi {
         JSONObject u = webProfile(username);
         String id = u.optString("id");
         String pic = u.optString("profile_pic_url_hd", u.optString("profile_pic_url"));
-        // try full-size picture
-        try {
-            JSONObject info = get("/api/v1/users/" + id + "/info/");
-            JSONObject uu = info.optJSONObject("user");
-            JSONObject hd = uu == null ? null : uu.optJSONObject("hd_profile_pic_url_info");
-            if (hd != null && !hd.optString("url").isEmpty()) pic = hd.optString("url");
-        } catch (Exception ignored) { }
+        boolean priv = u.optBoolean("is_private");
+        // full-size picture (needs the account)
+        if (isLoggedIn()) {
+            try {
+                JSONObject info = get("/api/v1/users/" + id + "/info/");
+                JSONObject uu = info.optJSONObject("user");
+                JSONObject hd = uu == null ? null : uu.optJSONObject("hd_profile_pic_url_info");
+                if (hd != null && !hd.optString("url").isEmpty()) pic = hd.optString("url");
+            } catch (ApiException e) {
+                if (e.code.equals("cooldown") || e.code.equals("limit")) throw e;
+            } catch (Exception ignored) { }
+        }
 
         JSONArray items = new JSONArray();
         JSONObject it = new JSONObject();
@@ -801,8 +817,34 @@ public class InstaApi {
         it.put("kind", "image");
         it.put("url", pic);
         it.put("thumb", pic);
+        it.put("label", "profile");
         it.put("name", username + "_profile.jpg");
         items.put(it);
+
+        String next = "";
+        boolean viaFeed = false;
+        if (isLoggedIn() && !id.isEmpty()) {
+            try {
+                JSONObject f = get("/api/v1/feed/user/" + id + "/?count=12");
+                next = appendFeed(f, username, items);
+                viaFeed = true;
+            } catch (ApiException e) {
+                if (e.code.equals("cooldown") || e.code.equals("limit")) throw e;
+            } catch (Exception ignored) { }
+        }
+        if (!viaFeed) {
+            // first posts that come with the public profile data
+            JSONObject tm = u.optJSONObject("edge_owner_to_timeline_media");
+            JSONArray edges = tm == null ? null : tm.optJSONArray("edges");
+            if (edges != null) {
+                for (int i = 0; i < edges.length(); i++) {
+                    JSONObject node = edges.getJSONObject(i).optJSONObject("node");
+                    if (node != null) {
+                        collectGql(node, username + "_" + node.optString("shortcode", String.valueOf(i)), items, new int[]{0});
+                    }
+                }
+            }
+        }
 
         JSONArray actions = new JSONArray();
         actions.put(new JSONObject().put("label", "stories").put("url", "ig://stories/" + username));
@@ -815,12 +857,45 @@ public class InstaApi {
         out.put("ownerPic", pic);
         out.put("fullName", u.optString("full_name"));
         out.put("caption", u.optString("biography"));
-        out.put("isPrivate", u.optBoolean("is_private"));
+        out.put("isPrivate", priv);
+        out.put("loggedIn", isLoggedIn());
         JSONObject fb = u.optJSONObject("edge_followed_by");
         out.put("followers", fb == null ? 0 : fb.optInt("count"));
         out.put("items", items);
+        out.put("next", next);
         out.put("actions", actions);
         out.put("link", "https://www.instagram.com/" + username + "/");
+        return out;
+    }
+
+    private String appendFeed(JSONObject f, String username, JSONArray items) throws JSONException {
+        JSONArray arr = f.optJSONArray("items");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject m = arr.getJSONObject(i);
+                String code = m.optString("code", m.optString("pk", String.valueOf(i)));
+                collect(m, username + "_" + code, items, new int[]{0});
+            }
+        }
+        return f.optBoolean("more_available") ? f.optString("next_max_id", "") : "";
+    }
+
+    /** ig://posts/<username>/<cursor> : next page of a profile's posts (needs the account). */
+    private JSONObject morePosts(String val) throws Exception {
+        if (!isLoggedIn()) throw NEED_LOGIN;
+        int i = val.indexOf('/');
+        if (i < 0) throw BAD_LINK;
+        String username = val.substring(0, i);
+        String cursor = val.substring(i + 1);
+        String uid = userId(username);
+        JSONObject f = get("/api/v1/feed/user/" + uid + "/?count=12&max_id=" + URLEncoder.encode(cursor, "UTF-8"));
+        JSONArray items = new JSONArray();
+        String next = appendFeed(f, username, items);
+        JSONObject out = new JSONObject();
+        out.put("type", "posts");
+        out.put("owner", username);
+        out.put("items", items);
+        out.put("next", next);
         return out;
     }
 

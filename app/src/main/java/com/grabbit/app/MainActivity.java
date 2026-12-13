@@ -163,7 +163,9 @@ public class MainActivity extends Activity {
             + "document.querySelectorAll('img').forEach(function(e){var s=e.currentSrc||e.src;"
             + "if(s&&(e.naturalWidth>=300||e.width>=300)&&/cdninstagram|fbcdn/.test(s)&&im.indexOf(s)<0)im.push(s)});"
             + "var o=document.querySelector('.UsernameText,.Username');"
-            + "return JSON.stringify({v:v,i:im,o:o?o.textContent:''});})()";
+            + "var cap='';var ce=document.querySelector('.Caption');"
+            + "if(ce){var cl=ce.cloneNode(true);cl.querySelectorAll('.CaptionUsername,.CaptionComments,.CaptionTimestamp').forEach(function(x){x.remove()});cap=cl.textContent;}"
+            + "return JSON.stringify({v:v,i:im,o:o?o.textContent:'',c:cap});})()";
 
     /** Renders a page in a hidden browser and returns {"v":[videos],"i":[images],"o":"user"} or null. */
     private String scrapeWithWebView(final String pageUrl) {
