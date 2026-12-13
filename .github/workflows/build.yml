@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,3 +33,19 @@ jobs:
         with:
           name: Grabbit-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK (release + apk branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/Grabbit.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest /tmp/Grabbit.apk --title "Grabbit (latest build)" --notes "Debug APK built from $GITHUB_SHA"
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git checkout --orphan apk
+          git rm -rf . > /dev/null
+          cp /tmp/Grabbit.apk Grabbit.apk
+          git add Grabbit.apk
+          git commit -m "APK build $GITHUB_SHA"
+          git push -f origin apk
