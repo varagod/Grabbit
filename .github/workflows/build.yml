@@ -37,7 +37,8 @@ jobs:
             echo "GRABBIT_KEY_ALIAS=grabbit" >> "$GITHUB_ENV"
             echo "GRABBIT_KEY_PASS=${{ secrets.GRABBIT_KS_PASS }}" >> "$GITHUB_ENV"
           else
-            echo "::warning::No signing key secrets found - APK is signed with a temporary key and will NOT update over older installs."
+            echo "::error::Signing secrets missing. Refusing to build an APK with a temporary key (it could not update over installed versions)."
+            exit 1
           fi
 
       - name: Build release APK

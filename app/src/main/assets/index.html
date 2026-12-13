@@ -323,7 +323,19 @@ function clearInp(){$('#link').value='';$('#err').classList.remove('show')}
 let reqN=0;const pending={};
 window.__res=(id,json)=>{const cb=pending[id];delete pending[id];if(cb){try{cb(JSON.parse(json))}catch(e){cb({ok:false,error:String(e)})}}};
 function resolve(input,cb){const id='r'+(++reqN);pending[id]=cb;B('resolve',id,input)}
-function setBusy(b){S.busy=b;const g=$('#goBtn');g.disabled=b;g.innerHTML=b?'<i class="spin"></i>':`<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M11 3h2v9l3.500-3.500 1.400 1.400L12 15.800 6.100 9.900l1.400-1.400L11 12zM5 19h14v2H5z"/></svg><span>${t('dl')}</span>`}
+/* cooldown between Instagram requests (protects the IP / account from rate limits) */
+let lockUntil=0;try{lockUntil=+localStorage.getItem('grabbit_lock')||0}catch(e){}
+const lockLeft=()=>Math.max(0,Math.ceil((lockUntil-Date.now())/1000));
+function setLock(sec){lockUntil=Math.max(lockUntil,Date.now()+sec*1000);try{localStorage.setItem('grabbit_lock',String(lockUntil))}catch(e){}paintBtn()}
+const WAITMSG=n=>S.lang==='fa'?`برای محافظت از اتصال و حساب، ${n} ثانیه صبر کن`:`To keep your connection and account safe, wait ${n}s`;
+function paintBtn(){
+  const g=$('#goBtn');if(!g)return;const n=lockLeft();
+  if(S.busy){g.disabled=true;g.innerHTML='<i class="spin"></i>';return}
+  if(n>0){g.disabled=true;g.innerHTML=`<span>⏳ ${n}s</span>`;return}
+  g.disabled=false;g.innerHTML=`<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M11 3h2v9l3.500-3.500 1.400 1.400L12 15.800 6.100 9.900l1.400-1.400L11 12zM5 19h14v2H5z"/></svg><span>${t('dl')}</span>`;
+}
+setInterval(()=>{if(!S.busy)paintBtn()},500);
+function setBusy(b){S.busy=b;paintBtn()}
 function showErr(r,input){
   const e=$('#err');const code=r.code||'';
   let msg=T[S.lang]['e_'+code]||r.error||t('failed');
@@ -338,9 +350,17 @@ function start(){
   const v=$('#link').value.trim();if(!v){toast(t('needLink'));return}
   open(v,true);
 }
+function afterReq(r,sec){
+  const c=r.ok?'':(r.code||'');
+  if(c==='badlink'||c==='network'||c==='login')return;
+  setLock(['rate','cooldown','limit'].includes(c)?120:sec);
+}
 function open(input,fresh){
-  if(S.busy)return;$('#err').classList.remove('show');setBusy(true);
+  if(S.busy)return;
+  if(lockLeft()>0){toast(WAITMSG(lockLeft()));return}
+  $('#err').classList.remove('show');setBusy(true);
   resolve(input,r=>{
+    afterReq(r,fresh?30:15);
     setBusy(false);
     if(!r.ok){showErr(r,input);return}
     if(fresh)S.stack=[];
@@ -396,8 +416,11 @@ function toggle(i){const it=S.cur.items[i];S.sel.has(it.id)?S.sel.delete(it.id):
 function toggleAll(){const d=S.cur;S.sel.size===d.items.length?S.sel.clear():d.items.forEach(i=>S.sel.add(i.id));renderResult()}
 function openProfile(){if(S.cur&&S.cur.owner)open('ig://profile/'+S.cur.owner,false)}
 function loadMore(btn){
-  const d=S.cur;if(!d||!d.next||S.busy)return;btn.disabled=true;btn.textContent=t('loading');
+  const d=S.cur;if(!d||!d.next||S.busy)return;
+  if(lockLeft()>0){toast(WAITMSG(lockLeft()));return}
+  btn.disabled=true;btn.textContent=t('loading');
   resolve('ig://posts/'+d.owner+'/'+d.next,r=>{
+    afterReq(r,15);
     if(!r.ok){showErr(r,'');renderResult();return}
     const seen=new Set(d.items.map(i=>i.id));r.data.items.forEach(i=>{if(!seen.has(i.id))d.items.push(i)});
     d.next=r.data.next||'';renderResult();

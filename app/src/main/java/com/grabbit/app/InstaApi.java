@@ -80,6 +80,8 @@ public class InstaApi {
 
     /** Short trace of the last anonymous request, shown in error details so problems can be diagnosed. */
     private static volatile String lastDebug = "";
+    /** Set by MainActivity when the hidden browser found nothing: final path, title, first words. */
+    public static volatile String webInfo = "";
 
     private static String shortUrl(String u) {
         if (u == null) return "";
@@ -379,7 +381,8 @@ public class InstaApi {
         StringBuilder f = new StringBuilder("[");
         String[][] keys = {{"contextJSON", "ctx"}, {"xdt_shortcode_media", "xdt"}, {"shortcode_media", "sm"},
                 {"video_versions", "vv"}, {"image_versions2", "iv"}, {"display_url", "du"},
-                {"og:video", "ogv"}, {"og:image", "ogi"}, {"application/json", "sjs"}};
+                {"og:video", "ogv"}, {"og:image", "ogi"}, {"application/json", "sjs"},
+                {"Log in", "LI"}, {"isn't available", "NA"}, {"Restricted", "RS"}, {"age", "AG"}};
         for (String[] k : keys) if (h.contains(k[0])) f.append(k[1]).append(' ');
         return f.append("]").toString();
     }
@@ -411,7 +414,7 @@ public class InstaApi {
         WebScraper sc = scraper;
         if (sc != null) {
             String js = sc.scrape(BASE + "/p/" + safe + "/embed/captioned/");
-            dbg.append("web:").append(js == null ? "none" : "got");
+            dbg.append("web:").append(js == null ? "none " + webInfo : "got");
             if (js != null) {
                 JSONObject out = fromScrape(js, safe);
                 if (out != null) { lastDebug = dbg.toString(); return out; }

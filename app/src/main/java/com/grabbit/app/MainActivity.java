@@ -185,7 +185,14 @@ public class MainActivity extends Activity {
                 final Runnable poll = new Runnable() {
                     int tries = 0;
                     @Override public void run() {
-                        if (result[0] != null || tries++ > 14) { latch.countDown(); return; }
+                        if (result[0] != null) { latch.countDown(); return; }
+                        if (tries++ > 14) {
+                            w.evaluateJavascript("(function(){return location.pathname+'|'+document.title+'|'+(document.body?document.body.innerText.replace(/\\s+/g,' ').slice(0,70):'')})()",
+                                new android.webkit.ValueCallback<String>() {
+                                    @Override public void onReceiveValue(String v) { InstaApi.webInfo = v == null ? "" : v; latch.countDown(); }
+                                });
+                            return;
+                        }
                         final Runnable self = this;
                         w.evaluateJavascript(EXTRACT_JS, new android.webkit.ValueCallback<String>() {
                             @Override public void onReceiveValue(String value) {
