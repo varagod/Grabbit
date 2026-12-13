@@ -34,6 +34,9 @@ public class MainActivity extends Activity {
     private static final int REQ_LOGIN = 11;
     private static final int REQ_PERM = 12;
     private static final int REQ_BROWSE = 13;
+    private static final int REQ_EXPORT = 14;
+    private static final int REQ_IMPORT = 15;
+    private String pendingExport = "";
 
     private WebView web;
     private InstaApi api;
@@ -77,6 +80,11 @@ public class MainActivity extends Activity {
 
         handleIntent(getIntent());
 
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_PERM + 100);
+        }
         if (Build.VERSION.SDK_INT < 29
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -135,6 +143,36 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_LOGIN) {
             callJs("__state", stateJson());
+        } else if (req == REQ_EXPORT && res == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                java.io.OutputStream os = getContentResolver().openOutputStream(data.getData(), "wt");
+                if (os != null) {
+                    try { os.write(pendingExport.getBytes("UTF-8")); } finally { os.close(); }
+                    toastMsg("History saved");
+                }
+            } catch (Exception e) {
+                toastMsg("Couldn't save: " + e.getMessage());
+            }
+            pendingExport = "";
+        } else if (req == REQ_IMPORT && res == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                java.io.InputStream in = getContentResolver().openInputStream(data.getData());
+                if (in != null) {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n, total = 0;
+                    try {
+                        while ((n = in.read(buf)) > 0) {
+                            total += n;
+                            if (total > 5 * 1024 * 1024) throw new java.io.IOException("file too large");
+                            bo.write(buf, 0, n);
+                        }
+                    } finally { in.close(); }
+                    callJs("__import", bo.toString("UTF-8"));
+                }
+            } catch (Exception e) {
+                toastMsg("Couldn't read the file: " + e.getMessage());
+            }
         } else if (req == REQ_BROWSE && res == RESULT_OK && data != null) {
             String u = data.getStringExtra("url");
             if (u != null && !u.isEmpty()) callJs("__shared", u);
@@ -298,6 +336,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void toastMsg(final String m) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() { Toast.makeText(MainActivity.this, m, Toast.LENGTH_SHORT).show(); }
+        });
+    }
+
     private void callJs(final String fn, final String... args) {
         StringBuilder sb = new StringBuilder("window.").append(fn).append("&&window.").append(fn).append("(");
         for (int i = 0; i < args.length; i++) {
@@ -307,7 +351,11 @@ public class MainActivity extends Activity {
         sb.append(")");
         final String js = sb.toString();
         runOnUiThread(new Runnable() {
-            @Override public void run() { web.evaluateJavascript(js, null); }
+            @Override public void run() {
+                try {
+                    if (web != null && !isDestroyed()) web.evaluateJavascript(js, null);
+                } catch (Exception ignored) { }
+            }
         });
     }
 
@@ -410,6 +458,7 @@ public class MainActivity extends Activity {
         public void download(String itemsJson) {
             try {
                 JSONArray arr = new JSONArray(itemsJson);
+                DlService.add(getApplicationContext(), arr.length());
                 for (int i = 0; i < arr.length(); i++) {
                     final JSONObject it = arr.getJSONObject(i);
                     final String id = it.getString("id");
@@ -421,8 +470,10 @@ public class MainActivity extends Activity {
                                 String saved = Downloader.save(MainActivity.this, it.getString("url"),
                                         it.getString("name"), "video".equals(it.optString("kind")));
                                 callJs("__dl", id, "done", saved == null ? "" : saved);
+                                DlService.report(getApplicationContext(), true);
                             } catch (Exception e) {
                                 callJs("__dl", id, "error", String.valueOf(e.getMessage()));
+                                DlService.report(getApplicationContext(), false);
                             }
                         }
                     });
@@ -489,6 +540,41 @@ public class MainActivity extends Activity {
                     Intent i = new Intent(MainActivity.this, BrowserActivity.class);
                     i.putExtra("url", url);
                     startActivityForResult(i, REQ_BROWSE);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveCaption(final String name, final String text) {
+            apiPool.execute(new Runnable() {
+                @Override public void run() {
+                    try { Downloader.saveText(MainActivity.this, name, text); } catch (Exception ignored) { }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void exportHistory(final String json, final String fileName) {
+            pendingExport = json == null ? "" : json;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_TITLE, fileName);
+                    startActivityForResult(i, REQ_EXPORT);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void importHistory() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_IMPORT);
                 }
             });
         }

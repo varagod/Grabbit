@@ -112,4 +112,27 @@ public class Downloader {
         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         out.flush();
     }
+
+    /** Saves a small text file (caption) into Documents/Grabbit. */
+    public static void saveText(Context ctx, String name, String text) throws IOException {
+        byte[] data = text.getBytes("UTF-8");
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver cr = ctx.getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/" + FOLDER);
+            Uri uri = cr.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
+            if (uri == null) throw new IOException("insert failed");
+            OutputStream os = cr.openOutputStream(uri);
+            if (os == null) throw new IOException("cannot open output");
+            try { os.write(data); } finally { os.close(); }
+        } else {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), FOLDER);
+            if (!dir.exists() && !dir.mkdirs()) throw new IOException("cannot create folder");
+            File f = new File(dir, name);
+            OutputStream os = new FileOutputStream(f);
+            try { os.write(data); } finally { os.close(); }
+        }
+    }
 }
