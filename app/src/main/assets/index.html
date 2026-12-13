@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
@@ -219,7 +219,7 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const NB=window.Android;
 const B=(fn,...a)=>{try{return NB&&NB[fn]?NB[fn](...a):undefined}catch(e){console.log(e)}};
-const S={lang:'fa',theme:'dark',ask:true,watch:true,hist:[],loggedIn:false,user:'',tab:'home',stack:[],cur:null,sel:new Set(),status:{},busy:false,clip:''};
+const S={lang:'en',theme:'dark',ask:true,watch:true,hist:[],loggedIn:false,user:'',tab:'home',stack:[],cur:null,sel:new Set(),status:{},busy:false,clip:''};
 try{Object.assign(S,JSON.parse(localStorage.getItem('grabbit')||'{}'))}catch(e){}
 S.stack=[];S.cur=null;S.sel=new Set();S.status={};S.busy=false;
 const save=()=>{try{localStorage.setItem('grabbit',JSON.stringify({lang:S.lang,theme:S.theme,ask:S.ask,watch:S.watch,hist:S.hist.slice(0,100)}))}catch(e){}};
