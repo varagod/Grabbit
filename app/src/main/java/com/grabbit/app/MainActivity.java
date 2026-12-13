@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
 
         api = new InstaApi(this);
         settings = getSharedPreferences("settings", MODE_PRIVATE);
-        dlPool = newPool(settings.getInt("concurrency", 3));
+        dlPool = newPool(settings.getInt("concurrency", 2));
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0B0A14"));
@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
     }
 
     private ThreadPoolExecutor newPool(int n) {
-        n = Math.max(1, Math.min(8, n));
+        n = Math.max(1, Math.min(5, n));
         return new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
     }
 
@@ -176,9 +176,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    private static String err(String msg) {
+    private static String err(String code, String msg) {
         try {
-            return new JSONObject().put("ok", false).put("error", msg).toString();
+            return new JSONObject().put("ok", false).put("code", code).put("error", msg).toString();
         } catch (Exception e) {
             return "{\"ok\":false}";
         }
@@ -215,16 +215,22 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public int getConcurrency() { return settings.getInt("concurrency", 3); }
+        public int getConcurrency() { return settings.getInt("concurrency", 2); }
 
         @JavascriptInterface
         public void setConcurrency(int n) {
-            n = Math.max(1, Math.min(8, n));
+            n = Math.max(1, Math.min(5, n));
             settings.edit().putInt("concurrency", n).apply();
             ThreadPoolExecutor old = dlPool;
             dlPool = newPool(n);
             old.shutdown();
         }
+
+        @JavascriptInterface
+        public boolean getIntro() { return settings.getBoolean("intro", true); }
+
+        @JavascriptInterface
+        public void setIntro(boolean on) { settings.edit().putBoolean("intro", on).apply(); }
 
         @JavascriptInterface
         public void resolve(final String reqId, final String input) {
@@ -235,11 +241,11 @@ public class MainActivity extends Activity {
                         JSONObject d = api.resolve(input);
                         out = new JSONObject().put("ok", true).put("data", d).toString();
                     } catch (InstaApi.ApiException e) {
-                        out = err(e.getMessage());
+                        out = err(e.code, e.getMessage());
                     } catch (java.io.IOException e) {
-                        out = err("اتصال اینترنت/VPN را بررسی کن");
+                        out = err("network", "Network error. Check your internet / VPN");
                     } catch (Exception e) {
-                        out = err("خطا: " + e.getMessage());
+                        out = err("generic", String.valueOf(e.getMessage()));
                     }
                     callJs("__res", reqId, out);
                 }
@@ -269,7 +275,7 @@ public class MainActivity extends Activity {
                     });
                 }
             } catch (Exception e) {
-                toast("خطا در شروع دانلود");
+                toast("Couldn't start the download");
             }
         }
 

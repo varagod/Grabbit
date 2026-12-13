@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Grabbit</title>
+<link rel="icon" type="image/png" href="logo.png">
 <style>
 :root{
   --bg:#0b0a14;--bg2:#13111f;--card:rgba(255,255,255,.06);--card2:rgba(255,255,255,.1);
@@ -19,8 +20,8 @@ body:before{content:"";position:fixed;inset:-20% -20% auto -20%;height:60%;backg
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #app{position:relative;height:100%;display:flex;flex-direction:column;max-width:560px;margin:auto}
 header{display:flex;align-items:center;gap:10px;padding:14px 16px 6px}
-.logo{width:38px;height:38px;border-radius:12px;background:var(--grad);display:grid;place-items:center;box-shadow:0 6px 18px rgba(240,48,110,.4)}
-.logo svg{width:22px;height:22px;fill:#fff}
+.logo{width:42px;height:42px;border-radius:13px;background:#fff;display:grid;place-items:center;box-shadow:0 6px 18px rgba(240,48,110,.35);overflow:hidden}
+.logo img{width:100%;height:100%;object-fit:cover;display:block}
 header h1{font-size:20px;font-weight:800;letter-spacing:.3px}
 header h1 span{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .sp{flex:1}
@@ -53,6 +54,7 @@ main::-webkit-scrollbar{display:none}
 .ghost{padding:9px 14px;border-radius:12px;background:var(--card2);font-size:13px}
 .spin{width:20px;height:20px;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:r .7s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
+.err .mini{margin-top:10px;display:inline-block}
 .err{display:none;margin-top:12px;padding:12px 14px;border-radius:14px;background:rgba(255,93,108,.14);border:1px solid rgba(255,93,108,.4);color:var(--err);font-size:13px;line-height:1.7}
 .err.show{display:block}
 /* result */
@@ -133,7 +135,7 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
 <body>
 <div id="app">
   <header>
-    <div class="logo"><svg viewBox="0 0 24 24"><path d="M10 3h4v8h4l-6 7-6-7h4z"/><path d="M5 20h14v2H5z"/></svg></div>
+    <div class="logo"><img src="logo.png" alt="Grabbit"></div>
     <h1>Grab<span>bit</span></h1>
     <div class="sp"></div>
     <button class="chip" id="accChip" onclick="go('settings')"><i class="dot"></i><span id="accTxt"></span></button>
@@ -184,12 +186,14 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
       <div class="sec" data-i="general"></div>
       <div class="card">
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M11 3h2v9l3.5-3.5 1.4 1.4L12 15.8 6.1 9.9l1.4-1.4L11 12zM5 19h14v2H5z"/></svg></div><div class="tt"><b data-i="conc"></b><small data-i="concD"></small></div>
-          <div class="step"><button onclick="conc(-1)">−</button><b id="concV">3</b><button onclick="conc(1)">+</button></div></div>
+          <div class="step"><button onclick="conc(-1)">−</button><b id="concV">2</b><button onclick="conc(1)">+</button></div></div>
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="ask"></b><small data-i="askD"></small></div><button class="sw" id="swAsk" onclick="tog('ask')"></button></div>
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 2h-4.2a3 3 0 0 0-5.6 0H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></svg></div><div class="tt"><b data-i="watch"></b><small data-i="watchD"></small></div><button class="sw" id="swWatch" onclick="tog('watch')"></button></div>
       </div>
       <div class="sec" data-i="look"></div>
       <div class="card">
+        <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div><div class="tt"><b data-i="intro"></b><small data-i="introD"></small></div><button class="sw" id="swIntro" onclick="togIntro()"></button></div>
+        <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.500 3.800 10.700 9 12 5.200-1.300 9-6.500 9-12V5z"/></svg></div><div class="tt"><b data-i="safe"></b><small data-i="safeD"></small></div></div>
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.5 0-1-.1-1.4A5.5 5.5 0 0 1 13.4 3.1 9 9 0 0 0 12 3z"/></svg></div><div class="tt"><b data-i="theme"></b></div>
           <div class="seg" id="segTheme"><button data-v="dark" onclick="setTheme('dark')" data-i="dark"></button><button data-v="light" onclick="setTheme('light')" data-i="light"></button></div></div>
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.100-2.800 1.900-4zM4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.8 2h3a15.700 15.700 0 0 0 1.400 3.600A8 8 0 0 1 5.100 16zm3-8h-3a8 8 0 0 1 4.400-3.600A15.700 15.700 0 0 0 8.100 8zM12 20c-.8-1.200-1.500-2.500-1.900-4h3.800c-.4 1.500-1.100 2.800-1.900 4zm2.300-6H9.700a14.700 14.700 0 0 1 0-4h4.600a14.700 14.700 0 0 1 0 4zm.2 5.600c.6-1.100 1.100-2.300 1.400-3.600h3a8 8 0 0 1-4.400 3.600zm1.800-5.600a16 16 0 0 0 0-4h3.400a8 8 0 0 1 0 4z"/></svg></div><div class="tt"><b data-i="lang"></b></div>
@@ -235,7 +239,8 @@ stories:'استوری‌ها',highlights:'هایلایت‌ها',paste:'بچسب
 redl:'دانلود دوباره',copyL:'کپی لینک',viewIg:'دیدن در اینستاگرام',share:'اشتراک‌گذاری',del:'حذف',copied:'کپی شد',saved:'در گالری ذخیره شد ✓',failed:'ناموفق',queued:'در صف',loading:'…',
 needLink:'اول یک لینک بچسبان',justNow:'همین الان',ago:(n,u)=>`${n} ${u} پیش`,uMin:'دقیقه',uHour:'ساعت',uDay:'روز',
 howT:'راهنما',how1:'<b>۱.</b> در اینستاگرام روی ⋯ پست/ریلز بزن و «Copy link» را انتخاب کن.',how2:'<b>۲.</b> Grabbit را باز کن؛ لینک خودکار تشخیص داده می‌شود. (یا از «Share» اینستاگرام مستقیم Grabbit را انتخاب کن.)',how3:'<b>۳.</b> برای استوری، هایلایت و پیج‌های پرایوت، از تنظیمات وارد حساب شو.',how4:'<b>۴.</b> برای پروفایل، فقط نام کاربری (مثلاً <b>@name</b>) یا لینک پیج را بچسبان.',
-doneAll:'همه دانلود شد ✓'},
+doneAll:'همه دانلود شد ✓',e_login:'برای این محتوا باید وارد اینستاگرام شوی.',e_anon_failed:'این پست بدون حساب خوانده نشد. شاید پرایوت است یا اینستاگرام دسترسی بدون لاگین را بسته. از تنظیمات وارد حساب شو.',e_notfound:'محتوا پیدا نشد؛ شاید حذف شده یا پیج پرایوت است و فالوش نکرده‌ای.',e_rate:'اینستاگرام موقتاً درخواست‌ها را محدود کرده؛ چند دقیقه بعد دوباره امتحان کن.',e_cooldown:'برای محافظت از حساب‌ات، برنامه ~۱۵ دقیقه استراحت می‌کند. اگر اینستاگرام تأیید هویت خواست، از خود برنامهٔ اینستاگرام تأیید کن.',e_limit:'سقف ایمنی ساعتی پر شد؛ کمی صبر کن.',e_badlink:'این لینک اینستاگرام شناخته نشد.',e_nostory:'الان استوری فعالی وجود ندارد.',e_nohl:'این پیج هایلایتی ندارد.',e_network:'اینترنت/VPN را بررسی کن.',e_http:'خطای اینستاگرام؛ دوباره امتحان کن.',e_generic:'خطای ناشناخته.',
+intro:'نمایش اینترو',introD:'انیمیشن شروع برنامه (۱۵ ثانیه)',safe:'حالت امن',safeD:'پست‌های عمومی بدون حساب خوانده می‌شوند؛ حساب فقط وقتی لازم است. درخواست‌ها آهسته و با مکث ارسال می‌شوند و اگر اینستاگرام فشار آورد برنامه خودش متوقف می‌شود. نشست شما رمزنگاری‌شده روی گوشی ذخیره می‌شود.'},
 en:{heroT:'Paste a link, we do the rest',heroP:'Copy the link of an Instagram post, reel, story, highlight or profile and download it here.',dl:'Download',t1:'Posts',t2:'Reels',t3:'Stories',t4:'Highlights',t5:'Profile picture',
 clipFound:'Instagram link found in clipboard',home:'Home',history:'History',settings:'Settings',clearAll:'Clear all',account:'Instagram account',general:'General',look:'Appearance',more:'More',
 conc:'Simultaneous downloads',concD:'How many files download at once',ask:'Choose before download',askD:'Preview and pick content before downloading',watch:'Auto-detect links',watchD:'Offer to download when a link is copied',
@@ -246,7 +251,8 @@ stories:'Stories',highlights:'Highlights',paste:'Paste',emptyH:'Nothing download
 redl:'Re-download',copyL:'Copy link',viewIg:'View on Instagram',share:'Share',del:'Delete',copied:'Copied',saved:'Saved to gallery ✓',failed:'Failed',queued:'Queued',loading:'…',
 needLink:'Paste a link first',justNow:'just now',ago:(n,u)=>`${n} ${u} ago`,uMin:'min',uHour:'h',uDay:'d',
 howT:'How to use',how1:'<b>1.</b> In Instagram tap ⋯ on a post/reel and choose “Copy link”.',how2:'<b>2.</b> Open Grabbit — the link is detected automatically. (Or use Instagram’s “Share” and pick Grabbit.)',how3:'<b>3.</b> For stories, highlights and private profiles, log in from Settings.',how4:'<b>4.</b> For a profile, just paste the username (e.g. <b>@name</b>) or its link.',
-doneAll:'All downloaded ✓'}
+doneAll:'All downloaded ✓',e_login:'Log in to Instagram to download this content.',e_anon_failed:'Couldn’t read this post without an account. It may be private, or Instagram blocked anonymous access. Log in from Settings.',e_notfound:'Content not found. It may be deleted, or the account is private and you don’t follow it.',e_rate:'Instagram is limiting requests. Try again in a few minutes.',e_cooldown:'To protect your account the app is resting for ~15 minutes. If Instagram asks you to verify, confirm it in the official Instagram app.',e_limit:'Hourly safety limit reached. Wait a little.',e_badlink:'This Instagram link wasn’t recognized.',e_nostory:'No active stories right now.',e_nohl:'This account has no highlights.',e_network:'Check your internet / VPN.',e_http:'Instagram error. Try again.',e_generic:'Unknown error.',
+intro:'Show intro',introD:'Startup animation (15 s)',safe:'Safe mode',safeD:'Public posts are read without any account; your account is used only when needed. Requests are slow and spaced out, and the app pauses by itself if Instagram pushes back. Your session is stored encrypted on this phone.'}
 };
 const t=k=>{const v=T[S.lang][k];return v===undefined?k:v};
 const IG=/(https?:\/\/)?(www\.)?(instagram\.com|instagr\.am)\/\S+/i;
@@ -261,8 +267,9 @@ function applyLang(){
 function setLang(l){S.lang=l;save();applyLang()}
 function setTheme(v){S.theme=v;document.documentElement.dataset.theme=v;$$('#segTheme button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));save()}
 function tog(k){S[k]=!S[k];renderSw();save()}
-function renderSw(){$('#swAsk').classList.toggle('on',S.ask);$('#swWatch').classList.toggle('on',S.watch)}
-function conc(d){let n=Math.max(1,Math.min(8,(+$('#concV').textContent)+d));$('#concV').textContent=n;B('setConcurrency',n)}
+function togIntro(){const on=!(B('getIntro')===false);B('setIntro',!on);renderSw()}
+function renderSw(){const io=B('getIntro');$('#swIntro').classList.toggle('on',io!==false);$('#swAsk').classList.toggle('on',S.ask);$('#swWatch').classList.toggle('on',S.watch)}
+function conc(d){let n=Math.max(1,Math.min(5,(+$('#concV').textContent)+d));$('#concV').textContent=n;B('setConcurrency',n)}
 
 function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2200)}
 function go(tab){
@@ -298,7 +305,14 @@ let reqN=0;const pending={};
 window.__res=(id,json)=>{const cb=pending[id];delete pending[id];if(cb){try{cb(JSON.parse(json))}catch(e){cb({ok:false,error:String(e)})}}};
 function resolve(input,cb){const id='r'+(++reqN);pending[id]=cb;B('resolve',id,input)}
 function setBusy(b){S.busy=b;const g=$('#goBtn');g.disabled=b;g.innerHTML=b?'<i class="spin"></i>':`<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M11 3h2v9l3.500-3.500 1.400 1.400L12 15.800 6.100 9.900l1.400-1.400L11 12zM5 19h14v2H5z"/></svg><span>${t('dl')}</span>`}
-function showErr(m){const e=$('#err');e.textContent=m;e.classList.add('show')}
+function showErr(r,input){
+  const e=$('#err');const code=r.code||'';
+  let msg=T[S.lang]['e_'+code]||r.error||t('failed');
+  if(code==='badlink'&&input)msg+='\n«'+String(input).trim().slice(0,70)+'»';
+  e.textContent='';const sp=document.createElement('div');sp.style.whiteSpace='pre-line';sp.textContent=msg;e.appendChild(sp);
+  if((code==='login'||code==='anon_failed')&&!S.loggedIn){const b=document.createElement('button');b.className='mini';b.textContent=t('login');b.onclick=()=>B('login');e.appendChild(b)}
+  e.classList.add('show');
+}
 function start(){
   const v=$('#link').value.trim();if(!v){toast(t('needLink'));return}
   open(v,true);
@@ -307,7 +321,7 @@ function open(input,fresh){
   if(S.busy)return;$('#err').classList.remove('show');setBusy(true);
   resolve(input,r=>{
     setBusy(false);
-    if(!r.ok){showErr(r.error||t('failed'));return}
+    if(!r.ok){showErr(r,input);return}
     if(fresh)S.stack=[];
     S.stack.push(r.data);showData(r.data,true);
   });
@@ -423,7 +437,7 @@ window.__back=()=>{
 /* ---------- init ---------- */
 $('#link').addEventListener('keydown',e=>{if(e.key==='Enter')start()});
 setTheme(S.theme);renderSw();
-try{$('#concV').textContent=B('getConcurrency')||3}catch(e){}
+try{$('#concV').textContent=B('getConcurrency')||2}catch(e){}
 try{window.__state(B('getState')||'{}')}catch(e){}
 applyLang();
 const sh=B('pendingShared');if(sh)window.__shared(sh);

@@ -58,7 +58,7 @@ public class LoginActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText("ورود به اینستاگرام");
+        title.setText("Log in to Instagram");
         title.setTextColor(Color.WHITE);
         title.setTextSize(17);
         title.setTypeface(Typeface.DEFAULT_BOLD);
