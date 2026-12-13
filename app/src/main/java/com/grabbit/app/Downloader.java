@@ -22,7 +22,7 @@ public class Downloader {
 
     private static final String FOLDER = "Grabbit";
 
-    public static void save(Context ctx, String urlStr, String name, boolean video) throws IOException {
+    public static String save(Context ctx, String urlStr, String name, boolean video) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -34,9 +34,9 @@ public class Downloader {
             InputStream in = c.getInputStream();
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
-                    saveScoped(ctx, in, name, video);
+                    return saveScoped(ctx, in, name, video);
                 } else {
-                    saveLegacy(ctx, in, name, video);
+                    return saveLegacy(ctx, in, name, video);
                 }
             } finally {
                 in.close();
@@ -46,7 +46,7 @@ public class Downloader {
         }
     }
 
-    private static void saveScoped(Context ctx, InputStream in, String name, boolean video) throws IOException {
+    private static String saveScoped(Context ctx, InputStream in, String name, boolean video) throws IOException {
         ContentResolver cr = ctx.getContentResolver();
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
@@ -70,13 +70,14 @@ public class Downloader {
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             cr.update(uri, done, null, null);
+            return uri.toString();
         } catch (IOException | RuntimeException e) {
             cr.delete(uri, null, null);
             throw e;
         }
     }
 
-    private static void saveLegacy(Context ctx, InputStream in, String name, boolean video) throws IOException {
+    private static String saveLegacy(Context ctx, InputStream in, String name, boolean video) throws IOException {
         File dir = new File(Environment.getExternalStoragePublicDirectory(
                 video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES), FOLDER);
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("cannot create folder");
@@ -92,7 +93,17 @@ public class Downloader {
         } finally {
             os.close();
         }
-        MediaScannerConnection.scanFile(ctx, new String[]{f.getAbsolutePath()}, null, null);
+        final String[] out = {null};
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        MediaScannerConnection.scanFile(ctx, new String[]{f.getAbsolutePath()}, null,
+                new MediaScannerConnection.OnScanCompletedListener() {
+                    @Override public void onScanCompleted(String path, Uri uri) {
+                        if (uri != null) out[0] = uri.toString();
+                        latch.countDown();
+                    }
+                });
+        try { latch.await(4, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+        return out[0] == null ? "" : out[0];
     }
 
     private static void copy(InputStream in, OutputStream out) throws IOException {

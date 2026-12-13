@@ -68,6 +68,16 @@ public class LoginActivity extends Activity {
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        TextView hint = new TextView(this);
+        hint.setText("If Instagram shows a security check (\"confirm you're not a robot\", code by SMS/email), finish it here and don't close this page. "
+                + "Use the same internet/VPN you normally use for Instagram.\n"
+                + "اگر اینستاگرام تأیید هویت یا «ربات نیستم» خواست، همین‌جا کامل کن و صفحه را نبند. با همان اینترنت/VPN همیشگی وارد شو.");
+        hint.setTextColor(Color.parseColor("#B8B5CC"));
+        hint.setTextSize(12);
+        hint.setPadding(pad, 0, pad, pad / 2);
+        root.addView(hint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);

@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_LOGIN = 11;
     private static final int REQ_PERM = 12;
+    private static final int REQ_BROWSE = 13;
 
     private WebView web;
     private InstaApi api;
@@ -134,6 +135,9 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_LOGIN) {
             callJs("__state", stateJson());
+        } else if (req == REQ_BROWSE && res == RESULT_OK && data != null) {
+            String u = data.getStringExtra("url");
+            if (u != null && !u.isEmpty()) callJs("__shared", u);
         }
     }
 
@@ -414,9 +418,9 @@ public class MainActivity extends Activity {
                         @Override public void run() {
                             callJs("__dl", id, "start", "");
                             try {
-                                Downloader.save(MainActivity.this, it.getString("url"),
+                                String saved = Downloader.save(MainActivity.this, it.getString("url"),
                                         it.getString("name"), "video".equals(it.optString("kind")));
-                                callJs("__dl", id, "done", "");
+                                callJs("__dl", id, "done", saved == null ? "" : saved);
                             } catch (Exception e) {
                                 callJs("__dl", id, "error", String.valueOf(e.getMessage()));
                             }
@@ -457,6 +461,36 @@ public class MainActivity extends Activity {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Exception ignored) { }
+        }
+
+        /** Shows a downloaded file (content:// uri) in the gallery / video player. */
+        @JavascriptInterface
+        public void openFile(final String uri, final String kind) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Uri u = Uri.parse(uri);
+                        Intent i = new Intent(Intent.ACTION_VIEW);
+                        i.setDataAndType(u, "video".equals(kind) ? "video/*" : "image/*");
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception e) {
+                        toast("File not found (maybe deleted)");
+                    }
+                }
+            });
+        }
+
+        /** Opens the Instagram web page inside the app (with a "Grab this" button). */
+        @JavascriptInterface
+        public void browse(final String url) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    Intent i = new Intent(MainActivity.this, BrowserActivity.class);
+                    i.putExtra("url", url);
+                    startActivityForResult(i, REQ_BROWSE);
+                }
+            });
         }
 
         @JavascriptInterface
