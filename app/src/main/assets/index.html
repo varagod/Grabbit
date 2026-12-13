@@ -54,6 +54,7 @@ main::-webkit-scrollbar{display:none}
 .ghost{padding:9px 14px;border-radius:12px;background:var(--card2);font-size:13px}
 .spin{width:20px;height:20px;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:r .7s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
+.err .dbg{margin-top:8px;font:11px/1.5 ui-monospace,monospace;opacity:.75;direction:ltr;text-align:left;word-break:break-all}
 .err .mini{margin-top:10px;display:inline-block}
 .err{display:none;margin-top:12px;padding:12px 14px;border-radius:14px;background:rgba(255,93,108,.14);border:1px solid rgba(255,93,108,.4);color:var(--err);font-size:13px;line-height:1.7}
 .err.show{display:block}
@@ -108,6 +109,8 @@ main::-webkit-scrollbar{display:none}
 .hist img,.hist .ph{width:56px;height:56px;border-radius:14px;object-fit:cover;background:var(--card2);flex:none}
 .hist .tt{flex:1;min-width:0}.hist b{display:block;font-size:14px;direction:ltr;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist small{color:var(--tx2);font-size:11.5px}
+.foot{text-align:center;color:var(--tx2);font-size:12px;letter-spacing:.3px;padding:26px 0 8px;opacity:.8}
+.foot b{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .empty{text-align:center;color:var(--tx2);padding:60px 20px;font-size:14px;line-height:2}
 .empty svg{width:56px;height:56px;fill:var(--tx2);opacity:.4;display:block;margin:0 auto 10px}
 nav{position:fixed;inset-inline:0;bottom:0;display:flex;justify-content:center;z-index:6}
@@ -169,12 +172,14 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
       </div>
 
       <div class="empty" id="homeEmpty"></div>
+      <div class="foot">Developed by <b>Varagod</b></div>
     </section>
 
     <!-- HISTORY -->
     <section class="tab" id="tab-history">
       <div class="sec" style="display:flex;align-items:center"><span data-i="history"></span><span class="sp"></span><button class="ghost" onclick="clearHist()" data-i="clearAll"></button></div>
       <div class="card" id="histList"></div>
+      <div class="foot">Developed by <b>Varagod</b></div>
     </section>
 
     <!-- SETTINGS -->
@@ -204,7 +209,8 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
         <button class="row" style="width:100%;text-align:start" onclick="B('openGallery')"><div class="ic"><svg viewBox="0 0 24 24"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.500 13.500l2.500 3 3.500-4.500 4.500 6H5z"/></svg></div><div class="tt"><b data-i="gallery"></b><small>Pictures/Grabbit · Movies/Grabbit</small></div></button>
         <button class="row" style="width:100%;text-align:start" onclick="openHow()"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2zm2.100-7.800-.9.9c-.7.7-1.200 1.300-1.200 2.900h-2v-.5c0-1.100.5-2.100 1.200-2.800l1.200-1.300c.4-.3.600-.8.600-1.400a2 2 0 0 0-4 0H8a4 4 0 0 1 8 0c0 .9-.4 1.700-.9 2.200z"/></svg></div><div class="tt"><b data-i="how"></b></div></button>
       </div>
-      <p style="text-align:center;color:var(--tx2);font-size:11.5px;margin:22px 10px;line-height:1.9" data-i="disc"></p>
+      <p style="text-align:center;color:var(--tx2);font-size:11.5px;margin:22px 10px 0;line-height:1.9" data-i="disc"></p>
+      <div class="foot">Developed by <b>Varagod</b></div>
     </section>
   </main>
 
@@ -310,6 +316,7 @@ function showErr(r,input){
   let msg=T[S.lang]['e_'+code]||r.error||t('failed');
   if(code==='badlink'&&input)msg+='\n«'+String(input).trim().slice(0,70)+'»';
   e.textContent='';const sp=document.createElement('div');sp.style.whiteSpace='pre-line';sp.textContent=msg;e.appendChild(sp);
+  if(['anon_failed','badlink','http','generic'].includes(code)&&r.error){const d=document.createElement('div');d.className='dbg';d.textContent=r.error;e.appendChild(d)}
   if((code==='login'||code==='anon_failed')&&!S.loggedIn){const b=document.createElement('button');b.className='mini';b.textContent=t('login');b.onclick=()=>B('login');e.appendChild(b)}
   e.classList.add('show');
 }

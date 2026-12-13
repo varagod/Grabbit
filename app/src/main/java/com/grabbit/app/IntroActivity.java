@@ -29,7 +29,6 @@ public class IntroActivity extends Activity {
     private boolean done = false;
     private TextView title;
     private TextView tagline;
-    private TextView skip;
     private VideoView video;
 
     @Override
@@ -69,6 +68,7 @@ public class IntroActivity extends Activity {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 46);
         title.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
         title.setAlpha(0f);
+        title.setGravity(Gravity.CENTER);
 
         tagline = new TextView(this);
         tagline.setText("Paste. Grab. Save.");
@@ -76,38 +76,36 @@ public class IntroActivity extends Activity {
         tagline.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         tagline.setLetterSpacing(0.08f);
         tagline.setAlpha(0f);
+        tagline.setGravity(Gravity.CENTER);
         tagline.setPadding(0, (int) (6 * d), 0, 0);
 
-        outro.addView(title);
-        outro.addView(tagline);
-        FrameLayout.LayoutParams olp = new FrameLayout.LayoutParams(
+        outro.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        outro.addView(tagline, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final FrameLayout.LayoutParams olp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        olp.bottomMargin = (int) (110 * d);
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         root.addView(outro, olp);
-
-        // skip button
-        skip = new TextView(this);
-        skip.setText("Skip  ›");
-        skip.setTextColor(Color.parseColor("#2B2150"));
-        skip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        skip.setTypeface(Typeface.DEFAULT_BOLD);
-        skip.setPadding((int) (16 * d), (int) (9 * d), (int) (16 * d), (int) (9 * d));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(Color.parseColor("#33000000"));
-        pill.setCornerRadius(40 * d);
-        pill.setColor(Color.parseColor("#1F2B2150"));
-        skip.setBackground(pill);
-        skip.setAlpha(0f);
-        skip.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { goMain(); }
+        // the video is a 720x1280 canvas fitted to the screen width; its picture ends at ~66% of the canvas.
+        // Put the title right under the picture, centered.
+        final View rootRef = root;
+        final float dens = d;
+        final LinearLayout outroRef = outro;
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int btm, int ol, int ot, int or, int ob) {
+                int w = r - l;
+                int h = btm - t;
+                if (w <= 0 || h <= 0) return;
+                float canvasH = w * 1280f / 720f;
+                float canvasTop = (h - canvasH) / 2f;
+                int top = (int) (canvasTop + canvasH * 0.675f + 18 * dens);
+                if (olp.topMargin != top) {
+                    olp.topMargin = top;
+                    outroRef.setLayoutParams(olp);
+                }
+            }
         });
-        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        slp.topMargin = (int) (44 * d);
-        slp.rightMargin = (int) (18 * d);
-        root.addView(skip, slp);
 
         setContentView(root);
 
@@ -117,7 +115,6 @@ public class IntroActivity extends Activity {
                 mp.setLooping(false);
                 video.start();
                 handler.postDelayed(showOutro, OUTRO_AT_MS);
-                skip.animate().alpha(1f).setStartDelay(800).setDuration(400).start();
             }
         });
         video.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
@@ -155,7 +152,7 @@ public class IntroActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() { goMain(); }
+    public void onBackPressed() { /* no skipping: the intro always plays */ }
 
     @Override
     protected void onDestroy() {

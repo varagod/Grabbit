@@ -78,6 +78,34 @@ public class InstaApi {
         }
     }
 
+    /** Short trace of the last anonymous request, shown in error details so problems can be diagnosed. */
+    private static volatile String lastDebug = "";
+
+    private static String shortUrl(String u) {
+        if (u == null) return "";
+        u = u.replaceFirst("^https?://(www\\.)?", "");
+        return u.length() > 70 ? u.substring(0, 70) + "…" : u;
+    }
+
+    /** logged-out redirect  /accounts/login/?next=%2Freel%2FABC%2F  ->  https://www.instagram.com/reel/ABC/ */
+    static String unwrapNext(String url) {
+        try {
+            int n = url.indexOf("next=");
+            if (n > 0 && url.contains("accounts/login")) {
+                String nx = URLDecoder.decode(url.substring(n + 5).split("&")[0], "UTF-8");
+                if (nx.startsWith("/")) return BASE + nx;
+            }
+        } catch (Exception ignored) { }
+        return url;
+    }
+
+    static boolean looksResolved(String url) {
+        if (url == null) return false;
+        String p = url.replaceFirst("^https?://[^/]+", "");
+        return p.startsWith("/p/") || p.startsWith("/reel/") || p.startsWith("/reels/")
+                || p.startsWith("/tv/") || p.startsWith("/stories/") || p.matches("^/[^/]+/(p|reel)/.*");
+    }
+
     private static void startCooldown() {
         synchronized (LOCK) { cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS; }
     }
@@ -183,6 +211,7 @@ public class InstaApi {
             r.finalUrl = c.getURL().toString();
             InputStream is = r.code >= 400 ? c.getErrorStream() : c.getInputStream();
             r.body = is == null ? "" : readAll(is);
+            if (!authed) lastDebug = "HTTP " + r.code + " " + shortUrl(r.finalUrl);
             if (r.code == 429) {
                 if (authed) startCooldown();
                 throw RATE;
@@ -290,18 +319,15 @@ public class InstaApi {
 
     private String followShare(String shareUrl) throws Exception {
         Resp r = request(shareUrl, false, false);
-        String f = r.finalUrl;
-        // logged-out redirect:  /accounts/login/?next=%2Freel%2FABC%2F
-        int n = f.indexOf("next=");
-        if (n > 0) {
-            String nx = URLDecoder.decode(f.substring(n + 5).split("&")[0], "UTF-8");
-            if (nx.startsWith("/")) return BASE + nx;
-        }
-        if (!f.contains("/share/") && !f.contains("/accounts/login")) return f;
+        String f = unwrapNext(r.finalUrl);
+        if (looksResolved(f)) return f;
         // fall back to the page's canonical / og:url tag
         Matcher cm = Pattern.compile("(?:rel=\"canonical\"\\s+href|property=\"og:url\"\\s+content)=\"([^\"]+)\"").matcher(r.body);
-        if (cm.find()) return cm.group(1).replace("&amp;", "&");
-        throw BAD_LINK;
+        if (cm.find()) {
+            String c = unwrapNext(cm.group(1).replace("&amp;", "&"));
+            if (looksResolved(c)) return c;
+        }
+        throw E("badlink", "share link not resolved: " + lastDebug);
     }
 
     // ------------------------------------------------------------------ posts / reels
@@ -330,7 +356,7 @@ public class InstaApi {
             if (e.code.equals("cooldown") || e.code.equals("limit")) throw e;
         } catch (IOException | JSONException ignored) { }
         if (!isLoggedIn()) {
-            throw E("anon_failed", "Couldn't read this post without an account. It may be private, or Instagram blocked anonymous access. Log in from Settings to try with your account");
+            throw E("anon_failed", "anon: " + lastDebug);
         }
         return postApi(code);
     }
@@ -342,6 +368,7 @@ public class InstaApi {
         String html = r.body;
 
         JSONObject sm = embedMedia(html);
+        lastDebug = lastDebug + " json=" + (sm != null ? "yes" : "no") + " len=" + html.length();
         JSONArray items = new JSONArray();
         String owner = "instagram";
         String caption = "";

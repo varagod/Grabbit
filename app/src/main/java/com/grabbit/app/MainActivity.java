@@ -152,6 +152,51 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ helpers
 
+    /** Instagram "share" links redirect to the real post. A hidden WebView follows that exactly like a browser. */
+    private String resolveShareWithWebView(final String shareUrl) {
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        final String[] result = {null};
+        final WebView[] holder = new WebView[1];
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                WebView w = new WebView(MainActivity.this);
+                holder[0] = w;
+                WebSettings ws = w.getSettings();
+                ws.setJavaScriptEnabled(true);
+                ws.setDomStorageEnabled(true);
+                ws.setUserAgentString(InstaApi.UA);
+                w.setWebViewClient(new WebViewClient() {
+                    private void check(String u) {
+                        if (u == null) return;
+                        String r = InstaApi.unwrapNext(u);
+                        if (InstaApi.looksResolved(r)) {
+                            result[0] = r;
+                            latch.countDown();
+                        }
+                    }
+                    @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap f) { check(u); }
+                    @Override public void doUpdateVisitedHistory(WebView v, String u, boolean reload) { check(u); }
+                    @Override public void onPageFinished(WebView v, String u) { check(u); }
+                });
+                w.loadUrl(shareUrl);
+            }
+        });
+        try {
+            latch.await(15, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (holder[0] != null) {
+                    holder[0].stopLoading();
+                    holder[0].destroy();
+                }
+            }
+        });
+        return result[0];
+    }
+
     private String stateJson() {
         try {
             return new JSONObject()
@@ -238,7 +283,16 @@ public class MainActivity extends Activity {
                 @Override public void run() {
                     String out;
                     try {
-                        JSONObject d = api.resolve(input);
+                        String in = input;
+                        if (in != null && in.contains("/share/")) {
+                            java.util.regex.Matcher sm = java.util.regex.Pattern
+                                    .compile("https?://[^\\s]*instagram\\.com/share/[^\\s]+").matcher(in);
+                            if (sm.find()) {
+                                String resolved = resolveShareWithWebView(sm.group());
+                                if (resolved != null) in = resolved;
+                            }
+                        }
+                        JSONObject d = api.resolve(in);
                         out = new JSONObject().put("ok", true).put("data", d).toString();
                     } catch (InstaApi.ApiException e) {
                         out = err(e.code, e.getMessage());
