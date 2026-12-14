@@ -205,6 +205,10 @@ public class InstaApi {
         } else {
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
         }
+        if (!authed) {
+            String aj = anonCookies();
+            if (!aj.isEmpty()) c.setRequestProperty("Cookie", aj);
+        }
         if (authed) {
             String ck = cookies();
             c.setRequestProperty("Cookie", ck);
@@ -376,6 +380,47 @@ public class InstaApi {
     }
 
     private static final String BOT_UA = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+    private static final String TW_UA = "Twitterbot/1.0";
+    private static final String TG_UA = "TelegramBot (like TwitterBot)";
+    private static final String WA_UA = "WhatsApp/2.23.20.0 A";
+    private static final String APP_UA = "Instagram 300.0.0.29.110 Android (33/13; 420dpi; 1080x2400; samsung; SM-S918B; dm3q; qcom; en_US; 520000000)";
+
+    // ---- anonymous cookies (mid / csrftoken ...): no account involved; helps pages load fully
+    private static volatile String anonJar = "";
+    private static volatile long anonJarAt = 0;
+    private static String anonCookies() {
+        long now = System.currentTimeMillis();
+        if (now - anonJarAt < 30 * 60 * 1000L) return anonJar;
+        anonJarAt = now;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(BASE + "/").openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(12000);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
+            c.getResponseCode();
+            java.util.List<String> sc = c.getHeaderFields().get("Set-Cookie");
+            StringBuilder sb = new StringBuilder();
+            if (sc != null) for (String h : sc) {
+                String kv = h.split(";", 2)[0].trim();
+                String name = kv.split("=", 2)[0];
+                if (name.equals("mid") || name.equals("csrftoken") || name.equals("ig_did")
+                        || name.equals("datr") || name.equals("ig_nrcb")) {
+                    if (sb.length() > 0) sb.append("; ");
+                    sb.append(kv);
+                }
+            }
+            anonJar = sb.toString();
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        return anonJar;
+    }
+
+    /** 0 = best, 1 = medium, 2 = small. Set from the app settings. */
+    public static volatile int quality = 0;
 
     private static String flags(String h) {
         StringBuilder f = new StringBuilder("[");
@@ -389,12 +434,15 @@ public class InstaApi {
 
     private JSONObject postAnonymous(String code) throws Exception {
         String safe = code.length() > 11 ? code.substring(0, 11) : code;
-        String[] pages = {BASE + "/p/" + safe + "/embed/captioned/", BASE + "/p/" + safe + "/", BASE + "/p/" + safe + "/"};
-        String[] uas = {UA, UA, BOT_UA};
+        String[] pages = {BASE + "/p/" + safe + "/embed/captioned/", BASE + "/p/" + safe + "/", BASE + "/p/" + safe + "/",
+                BASE + "/p/" + safe + "/", BASE + "/p/" + safe + "/", BASE + "/p/" + safe + "/",
+                BASE + "/reel/" + safe + "/", BASE + "/p/" + safe + "/"};
+        String[] uas = {UA, UA, BOT_UA, TW_UA, TG_UA, WA_UA, BOT_UA, APP_UA};
         StringBuilder dbg = new StringBuilder();
         for (int k = 0; k < pages.length; k++) {
             Resp r;
             try {
+                if (k > 0) { try { Thread.sleep(350); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); } }
                 r = request(pages[k], false, false, uas[k]);
             } catch (ApiException e) {
                 dbg.append(k).append(':').append(e.code).append(" | ");
@@ -741,8 +789,7 @@ public class InstaApi {
         JSONArray vids = media.optJSONArray("video_versions");
         JSONObject o = new JSONObject();
         boolean video = vids != null && vids.length() > 0;
-        String url = video ? vids.getJSONObject(0).optString("url")
-                : bestImage(iv);
+        String url = video ? pickVideo(vids) : pickImage(iv);
         if (url == null || url.isEmpty()) return;
         o.put("id", base + "_" + n[0]);
         o.put("kind", video ? "video" : "image");
@@ -750,6 +797,28 @@ public class InstaApi {
         o.put("thumb", thumb(iv, url));
         o.put("name", base + "_" + n[0] + (video ? ".mp4" : ".jpg"));
         out.put(o);
+    }
+
+    private static String pickVideo(JSONArray vids) {
+        int n = vids.length();
+        int idx = quality == 0 ? 0 : (quality == 1 ? n / 2 : n - 1);
+        return vids.optJSONObject(Math.max(0, Math.min(n - 1, idx))).optString("url");
+    }
+
+    private static String pickImage(JSONObject iv) {
+        if (quality == 0 || iv == null) return bestImage(iv);
+        JSONArray c = iv.optJSONArray("candidates");
+        if (c == null || c.length() == 0) return "";
+        int target = quality == 1 ? 720 : 320;
+        String pick = null;
+        int bd = Integer.MAX_VALUE;
+        for (int i = 0; i < c.length(); i++) {
+            JSONObject x = c.optJSONObject(i);
+            if (x == null) continue;
+            int d = Math.abs(x.optInt("width") - target);
+            if (d < bd) { bd = d; pick = x.optString("url"); }
+        }
+        return pick != null ? pick : bestImage(iv);
     }
 
     private static String bestImage(JSONObject iv) {

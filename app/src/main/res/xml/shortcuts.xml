@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="paste_download"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/sc_paste_short"
+        android:shortcutLongLabel="@string/sc_paste_long">
+        <intent
+            android:action="com.grabbit.app.PASTE"
+            android:targetPackage="com.grabbit.app"
+            android:targetClass="com.grabbit.app.MainActivity" />
+    </shortcut>
+</shortcuts>

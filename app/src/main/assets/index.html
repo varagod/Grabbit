@@ -109,6 +109,15 @@ main::-webkit-scrollbar{display:none}
 .hist img,.hist .ph{width:56px;height:56px;border-radius:14px;object-fit:cover;background:var(--card2);flex:none}
 .hist .tt{flex:1;min-width:0}.hist b{display:block;font-size:14px;direction:ltr;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist small{color:var(--tx2);font-size:11.5px}
+.dots{display:flex;gap:7px}.dotc{width:26px;height:26px;border-radius:50%;border:2px solid transparent}.dotc.on{border-color:var(--tx)}
+.favs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px}.favs:empty{display:none}
+.chipf{display:flex;align-items:center;gap:7px;padding:5px 10px 5px 5px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:13px;font-weight:700;flex:none;direction:ltr}
+.chipf img,.chipf i{width:26px;height:26px;border-radius:50%;background:var(--grad);object-fit:cover;display:block}
+.fl{display:flex;gap:6px;overflow-x:auto;margin:0 0 10px}.fl button{padding:6px 12px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:12.5px;font-weight:700;flex:none}.fl button.on{background:var(--grad);color:#fff;border-color:transparent}
+.hbar{display:flex;gap:8px;margin:0 0 10px;flex-wrap:wrap}.hbar button{padding:9px 14px;border-radius:12px;background:var(--card2);font-weight:700;font-size:13px}.hbar .red{color:var(--err)}
+.hist .chk{width:22px;height:22px;border-radius:7px;border:2px solid var(--line);flex:none;display:flex;align-items:center;justify-content:center;font-size:13px;color:#fff}.hist .chk.on{background:var(--acc);border-color:var(--acc)}
+.fbox{display:flex;gap:6px;align-items:center}.fbox .mini2{margin:0}
+.tile .sz{position:absolute;right:8px;bottom:8px;padding:2px 7px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:700}
 .ownerlink{cursor:pointer}.ownerlink:active{opacity:.7}
 .mini2{padding:7px 12px;border-radius:11px;background:var(--card2);font-size:12.5px;font-weight:700;margin-top:6px;display:inline-block}
 .note{margin:10px 2px 0;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:12.5px;color:var(--tx2);line-height:1.7}
@@ -176,6 +185,7 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
         <div class="err" id="err"></div>
       </div>
 
+      <div class="favs" id="favs"></div>
       <div id="result">
         <div class="owner" id="owner"></div>
         <div class="acts" id="acts"></div>
@@ -190,7 +200,10 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
 
     <!-- HISTORY -->
     <section class="tab" id="tab-history">
-      <div class="sec" style="display:flex;align-items:center"><span data-i="history"></span><span class="sp"></span><button class="ghost" onclick="clearHist()" data-i="clearAll"></button></div>
+      <div class="sec" style="display:flex;align-items:center;gap:6px"><span data-i="history"></span><span class="sp"></span><button class="ghost" onclick="copyAllTags()" data-i="allTags"></button><button class="ghost" onclick="toggleSel()" id="hSelBtn" data-i="select"></button><button class="ghost" onclick="clearHist()" data-i="clearAll"></button></div>
+      <div class="inp" style="margin:0 0 10px"><input id="hq" type="text" autocomplete="off" oninput="S.hq=this.value;renderHist()"></div>
+      <div class="fl" id="hFilters"></div>
+      <div class="hbar" id="hBar"></div>
       <div class="card" id="histList"></div>
       <div class="foot">Developed by <b>Varagod</b></div>
     </section>
@@ -209,6 +222,11 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 2h-4.2a3 3 0 0 0-5.6 0H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></svg></div><div class="tt"><b data-i="watch"></b><small data-i="watchD"></small></div><button class="sw" id="swWatch" onclick="tog('watch')"></button></div>
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="autoclip"></b><small data-i="autoclipD"></small></div><button class="sw" id="swAuto" onclick="tog('autoclip')"></button></div>
         <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="capfile"></b><small data-i="capfileD"></small></div><button class="sw" id="swCap" onclick="tog('capfile')"></button></div>
+        <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="folders"></b><small data-i="foldersD"></small></div><button class="sw" id="swFold" onclick="tog('folders')"></button></div>
+        <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="quality"></b><small data-i="qualityD"></small></div><button class="mini" id="qBtn" onclick="cycleQ()"></button></div>
+        <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="applock"></b><small data-i="applockD"></small></div><button class="sw" id="swLock" onclick="togLock()"></button></div>
+        <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="autobak"></b><small data-i="autobakD"></small></div><button class="sw" id="swBak" onclick="tog('autobak')"></button></div>
+        <div class="row"><div class="ic"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17l-4-4 1.4-1.4L9 14.2l7.6-7.6L18 8z"/></svg></div><div class="tt"><b data-i="accent"></b></div><div class="dots" id="accDots"></div></div>
       </div>
       <div class="sec" data-i="look"></div>
       <div class="card">
@@ -246,10 +264,10 @@ nav button.on svg{filter:drop-shadow(0 3px 8px rgba(240,48,110,.5))}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const NB=window.Android;
 const B=(fn,...a)=>{try{return NB&&NB[fn]?NB[fn](...a):undefined}catch(e){console.log(e)}};
-const S={lang:'en',theme:'dark',ask:true,watch:true,capfile:true,autoclip:false,hist:[],loggedIn:false,user:'',tab:'home',stack:[],cur:null,sel:new Set(),status:{},busy:false,clip:''};
+const S={lang:'en',theme:'dark',ask:true,watch:true,capfile:true,autoclip:false,folders:true,autobak:true,accent:0,favs:[],lastBak:0,hq:'',hf:'all',hselMode:false,hsel:new Set(),sizes:{},hist:[],loggedIn:false,user:'',tab:'home',stack:[],cur:null,sel:new Set(),status:{},busy:false,clip:''};
 try{Object.assign(S,JSON.parse(localStorage.getItem('grabbit')||'{}'))}catch(e){}
 S.stack=[];S.cur=null;S.sel=new Set();S.status={};S.busy=false;
-const save=()=>{try{localStorage.setItem('grabbit',JSON.stringify({lang:S.lang,theme:S.theme,ask:S.ask,watch:S.watch,capfile:S.capfile,autoclip:S.autoclip,hist:S.hist.slice(0,100)}))}catch(e){}};
+const save=()=>{try{localStorage.setItem('grabbit',JSON.stringify({lang:S.lang,theme:S.theme,ask:S.ask,watch:S.watch,capfile:S.capfile,autoclip:S.autoclip,folders:S.folders,autobak:S.autobak,accent:S.accent,favs:S.favs,lastBak:S.lastBak,hist:S.hist.slice(0,100)}))}catch(e){}};
 
 const T={
 fa:{heroT:'لینک رو بچسبون، بقیه‌اش با ما',heroP:'لینک پست، ریلز، استوری، هایلایت یا پروفایل اینستاگرام رو کپی کن؛ اینجا دانلودش کن.',dl:'دانلود',t1:'پست',t2:'ریلز',t3:'استوری',t4:'هایلایت',t5:'عکس پروفایل',
@@ -262,7 +280,7 @@ stories:'استوری‌ها',highlights:'هایلایت‌ها',paste:'بچسب
 redl:'دانلود دوباره',copyL:'کپی لینک',viewIg:'دیدن در اینستاگرام',share:'اشتراک‌گذاری',del:'حذف',copied:'کپی شد',saved:'در گالری ذخیره شد ✓',failed:'ناموفق',queued:'در صف',loading:'…',
 needLink:'اول یک لینک بچسبان',justNow:'همین الان',ago:(n,u)=>`${n} ${u} پیش`,uMin:'دقیقه',uHour:'ساعت',uDay:'روز',
 howT:'راهنما',how1:'<b>۱.</b> در اینستاگرام روی ⋯ پست/ریلز بزن و «Copy link» را انتخاب کن.',how2:'<b>۲.</b> Grabbit را باز کن؛ لینک خودکار تشخیص داده می‌شود. (یا از «Share» اینستاگرام مستقیم Grabbit را انتخاب کن.)',how3:'<b>۳.</b> برای استوری، هایلایت و پیج‌های پرایوت، از تنظیمات وارد حساب شو.',how4:'<b>۴.</b> برای پروفایل، فقط نام کاربری (مثلاً <b>@name</b>) یا لینک پیج را بچسبان.',
-doneAll:'همه دانلود شد ✓',autoclip:'دانلود خودکار لینک کپی‌شده',autoclipD:'لینک را خودکار در کادر می‌گذارد و دانلود را شروع می‌کند',capfile:'ذخیرهٔ کپشن کنار فایل',capfileD:'کپشن و هشتگ‌ها در Documents/Grabbit ذخیره می‌شود',backup:'پشتیبان‌گیری از تاریخچه',backupD:'ذخیره در یک فایل (بدون اطلاعات لاگین)',restore:'بازگردانی تاریخچه',restoreD:'خواندن از فایل پشتیبان',grabAll:'⬇ دانلود همهٔ پست‌ها',cancel:'لغو',histSaved:'تاریخچه ذخیره شد',histBad:'فایل پشتیبان معتبر نیست',bulkLoad:n=>'در حال خواندن پست‌ها… '+n+' مورد (با مکث ایمنی)',bulkNote:'بدون لاگین فقط چند پست اول خوانده می‌شود.',histRestored:n=>n+' مورد بازگردانی شد',files:'فایل‌های دانلودشده',openFile:'نمایش در گالری',browse:'🌐 باز کردن صفحهٔ اینستاگرام',photoN:'عکس',videoN:'ویدیو',noFile:'فایل پیدا نشد؛ شاید حذف شده.',cap:'کپشن',capTitle:'کپشن و هشتگ‌ها',copyCap:'کپی کپشن',copyTags:'کپی هشتگ‌ها',copyAll:'کپی همه',noCap:'این مورد کپشن ندارد',tagsLbl:'هشتگ‌ها',openProf:'مشاهدهٔ پروفایل',loadMore:'نمایش بیشتر',loginMore:'برای دیدن همهٔ پست‌ها وارد حساب شو.',privNote:'این پیج پرایوت است؛ فقط با لاگین و فالو بودن پست‌هایش دیده می‌شود.',profPhoto:'عکس پروفایل',capCopied:'کپشن کپی شد',tagsCopied:'هشتگ‌ها کپی شد',allCopied:'همه کپی شد',noPosts:'پستی نمایش داده نشد.',e_login_story:'استوری و هایلایت فقط با حساب اینستاگرام دانلود می‌شود. از تنظیمات وارد شو.',e_login:'برای این محتوا باید وارد اینستاگرام شوی.',e_anon_failed:'این پست بدون حساب خوانده نشد. شاید پرایوت است یا اینستاگرام دسترسی بدون لاگین را بسته. از تنظیمات وارد حساب شو.',e_notfound:'محتوا پیدا نشد؛ شاید حذف شده یا پیج پرایوت است و فالوش نکرده‌ای.',e_rate:'اینستاگرام موقتاً درخواست‌ها را محدود کرده؛ چند دقیقه بعد دوباره امتحان کن.',e_cooldown:'برای محافظت از حساب‌ات، برنامه ~۱۵ دقیقه استراحت می‌کند. اگر اینستاگرام تأیید هویت خواست، از خود برنامهٔ اینستاگرام تأیید کن.',e_limit:'سقف ایمنی ساعتی پر شد؛ کمی صبر کن.',e_badlink:'این لینک اینستاگرام شناخته نشد.',e_nostory:'الان استوری فعالی وجود ندارد.',e_nohl:'این پیج هایلایتی ندارد.',e_network:'اینترنت/VPN را بررسی کن.',e_http:'خطای اینستاگرام؛ دوباره امتحان کن.',e_generic:'خطای ناشناخته.',
+doneAll:'همه دانلود شد ✓',quality:'کیفیت دانلود',qualityD:'برای صرفه‌جویی در حجم، کیفیت کمتر انتخاب کن',q0:'بالا',q1:'متوسط',q2:'کم',folders:'پوشه برای هر پیج',foldersD:'فایل‌ها در پوشهٔ جدا با نام پیج ذخیره شوند',applock:'قفل برنامه',applockD:'با اثر انگشت یا پین گوشی باز شود',autobak:'پشتیبان خودکار هفتگی',autobakD:'تاریخچه هر هفته در Documents/Grabbit ذخیره می‌شود',accent:'رنگ برنامه',search:'جست‌وجو در تاریخچه…',fAll:'همه',fPost:'پست',fReel:'ریل',fProf:'پروفایل',select:'انتخاب',allTags:'هشتگ‌ها',tagsN:n=>n+' هشتگ کپی شد',delSel:n=>'حذف ('+n+')',delSelF:n=>'حذف با فایل‌ها ('+n+')',delf:'حذف همراه فایل‌ها',fav:'علاقه‌مندی',unfav:'حذف از علاقه‌مندی',allHL:'⭐ دانلود همهٔ هایلایت‌ها',shareFile:'ارسال',audioOnly:'فقط صدا',favsT:'علاقه‌مندی‌ها',lockNone:'برای قفل، اول در گوشی قفل صفحه بگذار',autoclip:'دانلود خودکار لینک کپی‌شده',autoclipD:'لینک را خودکار در کادر می‌گذارد و دانلود را شروع می‌کند',capfile:'ذخیرهٔ کپشن کنار فایل',capfileD:'کپشن و هشتگ‌ها در Documents/Grabbit ذخیره می‌شود',backup:'پشتیبان‌گیری از تاریخچه',backupD:'ذخیره در یک فایل (بدون اطلاعات لاگین)',restore:'بازگردانی تاریخچه',restoreD:'خواندن از فایل پشتیبان',grabAll:'⬇ دانلود همهٔ پست‌ها',cancel:'لغو',histSaved:'تاریخچه ذخیره شد',histBad:'فایل پشتیبان معتبر نیست',bulkLoad:n=>'در حال خواندن پست‌ها… '+n+' مورد (با مکث ایمنی)',bulkNote:'بدون لاگین فقط چند پست اول خوانده می‌شود.',histRestored:n=>n+' مورد بازگردانی شد',files:'فایل‌های دانلودشده',openFile:'نمایش در گالری',browse:'🌐 باز کردن صفحهٔ اینستاگرام',photoN:'عکس',videoN:'ویدیو',noFile:'فایل پیدا نشد؛ شاید حذف شده.',cap:'کپشن',capTitle:'کپشن و هشتگ‌ها',copyCap:'کپی کپشن',copyTags:'کپی هشتگ‌ها',copyAll:'کپی همه',noCap:'این مورد کپشن ندارد',tagsLbl:'هشتگ‌ها',openProf:'مشاهدهٔ پروفایل',loadMore:'نمایش بیشتر',loginMore:'برای دیدن همهٔ پست‌ها وارد حساب شو.',privNote:'این پیج پرایوت است؛ فقط با لاگین و فالو بودن پست‌هایش دیده می‌شود.',profPhoto:'عکس پروفایل',capCopied:'کپشن کپی شد',tagsCopied:'هشتگ‌ها کپی شد',allCopied:'همه کپی شد',noPosts:'پستی نمایش داده نشد.',e_login_story:'استوری و هایلایت فقط با حساب اینستاگرام دانلود می‌شود. از تنظیمات وارد شو.',e_login:'برای این محتوا باید وارد اینستاگرام شوی.',e_anon_failed:'این پست بدون حساب خوانده نشد. شاید پرایوت است یا اینستاگرام دسترسی بدون لاگین را بسته. از تنظیمات وارد حساب شو.',e_notfound:'محتوا پیدا نشد؛ شاید حذف شده یا پیج پرایوت است و فالوش نکرده‌ای.',e_rate:'اینستاگرام موقتاً درخواست‌ها را محدود کرده؛ چند دقیقه بعد دوباره امتحان کن.',e_cooldown:'برای محافظت از حساب‌ات، برنامه ~۱۵ دقیقه استراحت می‌کند. اگر اینستاگرام تأیید هویت خواست، از خود برنامهٔ اینستاگرام تأیید کن.',e_limit:'سقف ایمنی ساعتی پر شد؛ کمی صبر کن.',e_badlink:'این لینک اینستاگرام شناخته نشد.',e_nostory:'الان استوری فعالی وجود ندارد.',e_nohl:'این پیج هایلایتی ندارد.',e_network:'اینترنت/VPN را بررسی کن.',e_http:'خطای اینستاگرام؛ دوباره امتحان کن.',e_generic:'خطای ناشناخته.',
 intro:'نمایش اینترو',introD:'انیمیشن شروع برنامه (۱۵ ثانیه)',safe:'حالت امن',safeD:'پست‌های عمومی بدون حساب خوانده می‌شوند؛ حساب فقط وقتی لازم است. درخواست‌ها آهسته و با مکث ارسال می‌شوند و اگر اینستاگرام فشار آورد برنامه خودش متوقف می‌شود. نشست شما رمزنگاری‌شده روی گوشی ذخیره می‌شود.'},
 en:{heroT:'Paste a link, we do the rest',heroP:'Copy the link of an Instagram post, reel, story, highlight or profile and download it here.',dl:'Download',t1:'Posts',t2:'Reels',t3:'Stories',t4:'Highlights',t5:'Profile picture',
 clipFound:'Instagram link found in clipboard',home:'Home',history:'History',settings:'Settings',clearAll:'Clear all',account:'Instagram account',general:'General',look:'Appearance',more:'More',
@@ -274,7 +292,7 @@ stories:'Stories',highlights:'Highlights',paste:'Paste',emptyH:'Nothing download
 redl:'Re-download',copyL:'Copy link',viewIg:'View on Instagram',share:'Share',del:'Delete',copied:'Copied',saved:'Saved to gallery ✓',failed:'Failed',queued:'Queued',loading:'…',
 needLink:'Paste a link first',justNow:'just now',ago:(n,u)=>`${n} ${u} ago`,uMin:'min',uHour:'h',uDay:'d',
 howT:'How to use',how1:'<b>1.</b> In Instagram tap ⋯ on a post/reel and choose “Copy link”.',how2:'<b>2.</b> Open Grabbit — the link is detected automatically. (Or use Instagram’s “Share” and pick Grabbit.)',how3:'<b>3.</b> For stories, highlights and private profiles, log in from Settings.',how4:'<b>4.</b> For a profile, just paste the username (e.g. <b>@name</b>) or its link.',
-doneAll:'All downloaded ✓',autoclip:'Auto-download copied link',autoclipD:'Puts the link in the box and starts downloading',capfile:'Save caption next to file',capfileD:'Caption and hashtags saved to Documents/Grabbit',backup:'Back up history',backupD:'Save to a file (no login data inside)',restore:'Restore history',restoreD:'Read from a backup file',grabAll:'⬇ Download all posts',cancel:'Cancel',histSaved:'History saved',histBad:'Not a valid backup file',bulkLoad:n=>'Reading posts… '+n+' items (safety pauses)',bulkNote:'Without login only the first few posts can be read.',histRestored:n=>n+' items restored',files:'Downloaded files',openFile:'Show in gallery',browse:'🌐 Open Instagram page',photoN:'Photo',videoN:'Video',noFile:'File not found; it may have been deleted.',cap:'Caption',capTitle:'Caption & hashtags',copyCap:'Copy caption',copyTags:'Copy hashtags',copyAll:'Copy all',noCap:'This item has no caption',tagsLbl:'Hashtags',openProf:'View profile',loadMore:'Load more',loginMore:'Log in to see all posts.',privNote:'This account is private; posts are only visible when logged in and following.',profPhoto:'Profile photo',capCopied:'Caption copied',tagsCopied:'Hashtags copied',allCopied:'Copied',noPosts:'No posts to show.',e_login_story:'Stories and highlights need your Instagram account. Log in from Settings.',e_login:'Log in to Instagram to download this content.',e_anon_failed:'Couldn’t read this post without an account. It may be private, or Instagram blocked anonymous access. Log in from Settings.',e_notfound:'Content not found. It may be deleted, or the account is private and you don’t follow it.',e_rate:'Instagram is limiting requests. Try again in a few minutes.',e_cooldown:'To protect your account the app is resting for ~15 minutes. If Instagram asks you to verify, confirm it in the official Instagram app.',e_limit:'Hourly safety limit reached. Wait a little.',e_badlink:'This Instagram link wasn’t recognized.',e_nostory:'No active stories right now.',e_nohl:'This account has no highlights.',e_network:'Check your internet / VPN.',e_http:'Instagram error. Try again.',e_generic:'Unknown error.',
+doneAll:'All downloaded ✓',quality:'Download quality',qualityD:'Pick lower quality to save data',q0:'High',q1:'Medium',q2:'Low',folders:'Folder per page',foldersD:'Save files in a folder named after the page',applock:'App lock',applockD:'Unlock with fingerprint or phone PIN',autobak:'Weekly auto backup',autobakD:'History saved to Documents/Grabbit every week',accent:'App color',search:'Search history…',fAll:'All',fPost:'Posts',fReel:'Reels',fProf:'Profiles',select:'Select',allTags:'Hashtags',tagsN:n=>n+' hashtags copied',delSel:n=>'Delete ('+n+')',delSelF:n=>'Delete with files ('+n+')',delf:'Delete with files',fav:'Favorite',unfav:'Unfavorite',allHL:'⭐ Download all highlights',shareFile:'Share',audioOnly:'Audio only',favsT:'Favorites',lockNone:'Set a screen lock on your phone first',autoclip:'Auto-download copied link',autoclipD:'Puts the link in the box and starts downloading',capfile:'Save caption next to file',capfileD:'Caption and hashtags saved to Documents/Grabbit',backup:'Back up history',backupD:'Save to a file (no login data inside)',restore:'Restore history',restoreD:'Read from a backup file',grabAll:'⬇ Download all posts',cancel:'Cancel',histSaved:'History saved',histBad:'Not a valid backup file',bulkLoad:n=>'Reading posts… '+n+' items (safety pauses)',bulkNote:'Without login only the first few posts can be read.',histRestored:n=>n+' items restored',files:'Downloaded files',openFile:'Show in gallery',browse:'🌐 Open Instagram page',photoN:'Photo',videoN:'Video',noFile:'File not found; it may have been deleted.',cap:'Caption',capTitle:'Caption & hashtags',copyCap:'Copy caption',copyTags:'Copy hashtags',copyAll:'Copy all',noCap:'This item has no caption',tagsLbl:'Hashtags',openProf:'View profile',loadMore:'Load more',loginMore:'Log in to see all posts.',privNote:'This account is private; posts are only visible when logged in and following.',profPhoto:'Profile photo',capCopied:'Caption copied',tagsCopied:'Hashtags copied',allCopied:'Copied',noPosts:'No posts to show.',e_login_story:'Stories and highlights need your Instagram account. Log in from Settings.',e_login:'Log in to Instagram to download this content.',e_anon_failed:'Couldn’t read this post without an account. It may be private, or Instagram blocked anonymous access. Log in from Settings.',e_notfound:'Content not found. It may be deleted, or the account is private and you don’t follow it.',e_rate:'Instagram is limiting requests. Try again in a few minutes.',e_cooldown:'To protect your account the app is resting for ~15 minutes. If Instagram asks you to verify, confirm it in the official Instagram app.',e_limit:'Hourly safety limit reached. Wait a little.',e_badlink:'This Instagram link wasn’t recognized.',e_nostory:'No active stories right now.',e_nohl:'This account has no highlights.',e_network:'Check your internet / VPN.',e_http:'Instagram error. Try again.',e_generic:'Unknown error.',
 intro:'Show intro',introD:'Startup animation (15 s)',safe:'Safe mode',safeD:'Public posts are read without any account; your account is used only when needed. Requests are slow and spaced out, and the app pauses by itself if Instagram pushes back. Your session is stored encrypted on this phone.'}
 };
 const t=k=>{const v=T[S.lang][k];return v===undefined?k:v};
@@ -291,7 +309,14 @@ function setLang(l){S.lang=l;save();applyLang()}
 function setTheme(v){S.theme=v;document.documentElement.dataset.theme=v;$$('#segTheme button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));save()}
 function tog(k){S[k]=!S[k];renderSw();save()}
 function togIntro(){const on=!(B('getIntro')===false);B('setIntro',!on);renderSw()}
-function renderSw(){const io=B('getIntro');$('#swIntro').classList.toggle('on',io!==false);$('#swAsk').classList.toggle('on',S.ask);$('#swWatch').classList.toggle('on',S.watch);$('#swCap').classList.toggle('on',S.capfile);$('#swAuto').classList.toggle('on',S.autoclip)}
+function renderSw(){const io=B('getIntro');$('#swIntro').classList.toggle('on',io!==false);$('#swAsk').classList.toggle('on',S.ask);$('#swWatch').classList.toggle('on',S.watch);$('#swCap').classList.toggle('on',S.capfile);$('#swAuto').classList.toggle('on',S.autoclip);$('#swFold').classList.toggle('on',S.folders);$('#swBak').classList.toggle('on',S.autobak);
+  $('#swLock').classList.toggle('on',B('getAppLock')===true);const q=+B('getQuality')||0;$('#qBtn').textContent=t('q'+q);applyAccent()}
+const ACC=[['#f0306e','#ff8a3d','#7b2ff7'],['#1e90ff','#00c6ff','#6a5acd'],['#22c55e','#a3e635','#0ea5a4'],['#ff7a18','#ffb347','#e11d48'],['#8b5cf6','#ec4899','#3b82f6']];
+function applyAccent(){const a=ACC[S.accent||0]||ACC[0];const r=document.documentElement.style;r.setProperty('--acc',a[0]);r.setProperty('--acc2',a[1]);r.setProperty('--acc3',a[2]);r.setProperty('--grad','linear-gradient(135deg,'+a[1]+','+a[0]+' 50%,'+a[2]+')');
+  $('#accDots').innerHTML=ACC.map((c,i)=>`<button class="dotc ${i===(S.accent||0)?'on':''}" style="background:linear-gradient(135deg,${c[1]},${c[0]},${c[2]})" onclick="setAccent(${i})"></button>`).join('')}
+function setAccent(i){S.accent=i;save();applyAccent()}
+function cycleQ(){const q=((+B('getQuality')||0)+1)%3;B('setQuality',q);renderSw()}
+function togLock(){const on=B('getAppLock')!==true;B('setAppLock',on);renderSw();if(on)toast(t('lockNone'))}
 function conc(d){let n=Math.max(1,Math.min(5,(+$('#concV').textContent)+d));$('#concV').textContent=n;B('setConcurrency',n)}
 
 function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2200)}
@@ -378,7 +403,7 @@ function showData(d,record){
   S.cur=d;S.sel=new Set();S.status={};
   if(d.type!=='highlights'&&d.type!=='profile')d.items.forEach(i=>S.sel.add(i.id));
   if(record&&d.type!=='highlights'&&d.type!=='stories'&&d.type!=='highlight'&&d.type!=='profile')addHist(d);
-  renderResult();$('#result').scrollIntoView({behavior:'smooth',block:'start'});
+  renderResult();reqSizes(d);$('#result').scrollIntoView({behavior:'smooth',block:'start'});
   if(record&&!S.ask&&d.type!=='highlights'&&d.type!=='profile')dlSelected();
 }
 function addHist(d){
@@ -402,9 +427,9 @@ function renderResult(){
   $('#owner').innerHTML=`<div class="av ${canProf?'ownerlink':''}"${prof}>${d.ownerPic?`<img referrerpolicy="no-referrer" src="${esc(d.ownerPic)}" onerror="this.outerHTML='<div>${letter}</div>'">`:`<div>${letter}</div>`}</div>
     <div class="t"><b class="${canProf?'ownerlink':''}"${prof}>${esc(d.title)}${canProf?' ›':''}</b><small>${esc(typeLbl)}${d.fullName?' · '+esc(d.fullName):''}${capShort?'<br>'+capShort:''}</small>${d.caption?`<button class="mini2" onclick="capSheet(S.cur)">📝 ${t('cap')}</button>`:''}</div>
     ${S.stack.length>1?`<button class="ghost" onclick="back()">${S.lang==='fa'?'بازگشت':'Back'}</button>`:''}`;
-  $('#acts').innerHTML=(d.type==='profile'?`<button onclick="grabAll()" ${bulk?'disabled':''}>${t('grabAll')}</button>`:'')+(d.owner&&d.owner!=='instagram'&&d.type!=='highlights'?`<button onclick="browseOwner()">${t('browse')}</button>`:'')+(d.actions||[]).map((a,i)=>`<button onclick="openAct(${i})">${a.label==='stories'?'📸 '+t('stories'):'⭐ '+t('highlights')}</button>`).join('');
+  $('#acts').innerHTML=(d.type==='highlights'?`<button onclick="grabAllHL()" ${bulk?'disabled':''}>${t('allHL')}</button>`:'')+(d.owner&&d.owner!=='instagram'&&d.type!=='highlights'&&d.type!=='highlight'?`<button onclick="toggleFav()">${isFav(d.owner)?'★ '+t('unfav'):'☆ '+t('fav')}</button>`:'')+(d.type==='profile'?`<button onclick="grabAll()" ${bulk?'disabled':''}>${t('grabAll')}</button>`:'')+(d.owner&&d.owner!=='instagram'&&d.type!=='highlights'?`<button onclick="browseOwner()">${t('browse')}</button>`:'')+(d.actions||[]).map((a,i)=>`<button onclick="openAct(${i})">${a.label==='stories'?'📸 '+t('stories'):'⭐ '+t('highlights')}</button>`).join('');
   const isFolder=d.type==='highlights';
-  $('#count').textContent=isFolder?'':`${d.items.length} ${t('items')}`;
+  {const tot=d.items.reduce((a,i)=>a+(S.sizes[i.id]||0),0);$('#count').textContent=isFolder?'':`${d.items.length} ${t('items')}${tot?' · ~'+fmtSz(tot):''}`}
   $('#extra').innerHTML=bulkHTML()+(d.type==='profile'?(d.isPrivate&&d.items.length<2?`<div class="note">🔒 ${t('privNote')}</div>`:'')+(!d.loggedIn&&!S.loggedIn&&d.items.length>1?`<div class="note">${t('loginMore')}</div>`:''):'');
   $('#selAll').style.display=isFolder?'none':'';
   $('#selAll').textContent=S.sel.size===d.items.length?t('none'):t('selAll');
@@ -416,7 +441,7 @@ function renderResult(){
     const pp=it.label==='profile';
     return `<div class="tile ${pp?'pp':''} ${S.sel.has(it.id)?'sel':''} ${st}" id="t-${i}" onclick="toggle(${i})">
       <img referrerpolicy="no-referrer" loading="lazy" src="${esc(it.thumb)}"><span class="badge">${it.kind==='video'?'▶ video':'🖼 photo'}</span><span class="ck">✓</span>${pp?`<div class="lab">${t('profPhoto')}</div>`:''}
-      <div class="st">${stTxt}</div></div>`}).join('')+(d.next?`<button class="more" style="grid-column:1/-1" onclick="loadMore(this)">${t('loadMore')}</button>`:'');
+      ${S.sizes[it.id]?`<div class="sz">${fmtSz(S.sizes[it.id])}</div>`:''}<div class="st">${stTxt}</div></div>`}).join('')+(d.next?`<button class="more" style="grid-column:1/-1" onclick="loadMore(this)">${t('loadMore')}</button>`:'');
   updateDock();
 }
 function toggle(i){const it=S.cur.items[i];S.sel.has(it.id)?S.sel.delete(it.id):S.sel.add(it.id);renderResult()}
@@ -444,7 +469,7 @@ function capSheet(src){
   const can=own&&own!=='instagram';
   $('#sheet').innerHTML=`<div class="h"></div>
    ${can?`<div class="who ownerlink" onclick="capProfile()"><div class="av">${src.ownerPic?`<img referrerpolicy="no-referrer" src="${esc(src.ownerPic)}" onerror="this.outerHTML='<div>${esc(own[0].toUpperCase())}</div>'">`:`<div>${esc(own[0].toUpperCase())}</div>`}</div><b>@${esc(own)} ›</b></div>`:''}
-   ${(src.files&&src.files.length)?`<div class="tags" style="margin-bottom:10px">${src.files.map((f,i)=>`<button class="mini2" style="margin:0" onclick="openHF(${i})">${f.k==='video'?'▶ '+t('videoN'):'🖼 '+t('photoN')} ${i+1}</button>`).join('')}</div>`:''}
+   ${(src.files&&src.files.length)?`<div class="tags" style="margin-bottom:10px">${src.files.map((f,i)=>`<span class="fbox"><button class="mini2" onclick="openHF(${i})">${f.k==='video'?'▶ '+t('videoN'):'🖼 '+t('photoN')} ${i+1}</button><button class="mini2" onclick="shareHF(${i})">↗</button>${f.k==='video'?`<button class="mini2" onclick="audioHF(${i})">🎵</button>`:''}</span>`).join('')}</div>`:''}
    ${p.all?`<div class="capbox">${esc(p.all)}</div>
    ${p.tags.length?`<div class="tags">${p.tags.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:''}
    <button onclick="capCopy('text')">${ic('link')}${t('copyCap')}</button>
@@ -468,7 +493,7 @@ function updateDock(){
 /* ---------- download ---------- */
 function dlSelected(){
   const d=S.cur;if(!d)return;
-  const items=d.items.filter(i=>S.sel.has(i.id)).map(i=>({id:i.id,url:i.url,name:i.name,kind:i.kind}));
+  const items=d.items.filter(i=>S.sel.has(i.id)).map(i=>({id:i.id,url:i.url,name:i.name,kind:i.kind,sub:(S.folders&&d.owner&&d.owner!=='instagram')?d.owner:''}));
   if(!items.length){toast(t('selAll'));return}
   S.dlCtx=S.dlCtx||{};items.forEach(i=>{S.status[i.id]='q';S.dlCtx[i.id]={d:d,it:d.items.find(x=>x.id===i.id)}});renderResult();
   B('download',JSON.stringify(items));
@@ -501,7 +526,7 @@ function saveCapFile(d){
 }
 function exportHist(){
   const day=new Date().toISOString().slice(0,10);
-  B('exportHistory',JSON.stringify({app:'grabbit',v:1,hist:S.hist}),'grabbit-history-'+day+'.json');
+  B('exportHistory',JSON.stringify({app:'grabbit',v:1,hist:S.hist,favs:S.favs}),'grabbit-history-'+day+'.json');
 }
 window.__import=txt=>{
   try{
@@ -511,6 +536,7 @@ window.__import=txt=>{
       files:Array.isArray(h.files)?h.files.slice(0,60).filter(f=>f&&typeof f.u==='string'&&f.u.startsWith('content://')).map(f=>({u:f.u.slice(0,300),k:f.k==='video'?'video':'image'})):[]})).filter(h=>h.ts);
     const seen=new Set(S.hist.map(h=>h.link+'|'+h.ts));let add=0;
     clean.forEach(h=>{const k=h.link+'|'+h.ts;if(!seen.has(k)){seen.add(k);S.hist.push(h);add++}});
+    if(Array.isArray(o.favs))o.favs.slice(0,100).forEach(f=>{if(f&&typeof f.o==='string'&&!isFav(f.o.slice(0,60)))S.favs.push({o:f.o.slice(0,60),pic:str(f.pic,600)})});renderFavs();
     S.hist.sort((a,b)=>b.ts-a.ts);S.hist=S.hist.slice(0,100);save();renderHist();toast(t('histRestored')(add));
   }catch(e){toast(t('histBad'))}
 };
@@ -537,16 +563,70 @@ async function grabAll(){
   }finally{const stop=bulk&&bulk.cancel;bulk=null;
     if(S.cur===d){d.items.forEach(i=>S.sel.add(i.id));renderResult();if(!stop)dlSelected()}}
 }
+const fmtSz=b=>b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+function reqSizes(d){const a=d.items.filter(i=>i.url&&i.kind&&i.kind!=='folder'&&!S.sizes[i.id]).slice(0,30).map(i=>({id:i.id,url:i.url}));if(a.length)B('headSizes',JSON.stringify(a))}
+window.__sizes=j=>{try{Object.assign(S.sizes,JSON.parse(j));if(S.cur)renderResult()}catch(e){}};
 function openHF(i){const f=(S.capSrc.files||[])[i];if(f)B('openFile',f.u,f.k)}
+function shareHF(i){const f=(S.capSrc.files||[])[i];if(f)B('shareFile',f.u,f.k)}
+function audioHF(i){const f=(S.capSrc.files||[])[i];if(f)B('extractAudio',f.u,(S.capSrc.owner||'grabbit')+'_audio_'+Date.now())}
+const isFav=o=>S.favs.some(f=>f.o===o);
+function toggleFav(){const d=S.cur;if(!d||!d.owner)return;
+  if(isFav(d.owner))S.favs=S.favs.filter(f=>f.o!==d.owner);else S.favs.unshift({o:d.owner,pic:d.ownerPic||''});
+  save();renderFavs();renderResult()}
+function renderFavs(){const e=$('#favs');if(!e)return;
+  e.innerHTML=S.favs.map((f,i)=>`<span class="chipf" onclick="open('ig://profile/${esc(f.o)}',true)">${f.pic?`<img referrerpolicy="no-referrer" src="${esc(f.pic)}" onerror="this.style.visibility='hidden'">`:'<i></i>'}<span>${esc(f.o)}</span></span>`).join('')}
+async function grabAllHL(){
+  const d=S.cur;if(!d||d.type!=='highlights'||bulk)return;
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));const all=[];bulk={cancel:false,n:0};renderResult();
+  try{
+    for(const f of d.items){
+      if(bulk.cancel)break;
+      while(lockLeft()>0&&!bulk.cancel)await sleep(500);
+      if(bulk.cancel)break;
+      const r=await new Promise(res=>resolve(f.next,res));afterReq(r,15);
+      if(!r.ok){showErr(r,'');break}
+      const seen=new Set(all.map(i=>i.id));r.data.items.forEach(i=>{if(!seen.has(i.id))all.push(i)});
+      bulk.n=all.length;if(S.cur===d)renderResult();
+      await sleep(6000+Math.random()*5000);
+    }
+  }finally{const stop=bulk&&bulk.cancel;bulk=null;
+    if(!stop&&all.length&&S.cur===d){const nd={type:'highlight',title:d.title,owner:d.owner,link:d.link,items:all};S.stack.push(nd);S.cur=nd;S.sel=new Set(all.map(i=>i.id));S.status={};renderResult();dlSelected()}
+    else if(S.cur===d)renderResult()}
+}
+function copyAllTags(){const set=new Set();S.hist.forEach(h=>(h.caption||'').match(TAG_RE)?.forEach(x=>set.add(x)));
+  if(!set.size){toast(t('noCap'));return}B('copy',[...set].join(' '));toast(t('tagsN')(set.size))}
+function toggleSel(){S.hselMode=!S.hselMode;S.hsel=new Set();renderHist()}
+function delSelected(withFiles){
+  const sel=S.hist.filter(h=>S.hsel.has(h.ts));
+  if(withFiles){const u=[];sel.forEach(h=>(h.files||[]).forEach(f=>u.push(f.u)));if(u.length)B('deleteFiles',JSON.stringify(u))}
+  S.hist=S.hist.filter(h=>!S.hsel.has(h.ts));S.hsel=new Set();S.hselMode=false;save();renderHist()
+}
+function autoBackup(){
+  if(!S.autobak||!S.hist.length||Date.now()-(S.lastBak||0)<7*864e5)return;
+  const day=new Date().toISOString().slice(0,10);
+  B('saveCaption','grabbit-history-'+day+'.json',JSON.stringify({app:'grabbit',v:1,hist:S.hist,favs:S.favs}));
+  S.lastBak=Date.now();save();
+}
 function browseOwner(){const o=(S.capSrc&&S.capSrc.owner)||(S.cur&&S.cur.owner);if(o&&o!=='instagram')B('browse','https://www.instagram.com/'+o+'/')}
 /* ---------- history ---------- */
 function ago(ts){const m=Math.floor((Date.now()-ts)/60000);if(m<1)return t('justNow');if(m<60)return t('ago')(m,t('uMin'));const h=Math.floor(m/60);if(h<24)return t('ago')(h,t('uHour'));return t('ago')(Math.floor(h/24),t('uDay'))}
+function histIdx(){
+  const q=(S.hq||'').trim().toLowerCase();
+  return S.hist.map((h,i)=>i).filter(i=>{const h=S.hist[i];
+    if(S.hf!=='all'&&h.type!==S.hf)return false;
+    if(!q)return true;return((h.title||'')+' '+(h.owner||'')+' '+(h.caption||'')).toLowerCase().includes(q)})
+}
+function setHF(f){S.hf=f;renderHist()}
+function hrowTap(i){const h=S.hist[i];if(S.hselMode){S.hsel.has(h.ts)?S.hsel.delete(h.ts):S.hsel.add(h.ts);renderHist()}else capSheet(h)}
 function renderHist(){
-  const L=$('#histList');
-  if(!S.hist.length){L.innerHTML=`<div class="empty"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.100 5l-1.400 1.400A9 9 0 1 0 13 3zm-1 5v5l4.200 2.500.8-1.300-3.500-2.100V8z"/></svg>${t('emptyH')}</div>`;return}
-  L.innerHTML=S.hist.map((h,i)=>`<div class="hist" onclick="capSheet(S.hist[${i}])">${h.thumb?`<img referrerpolicy="no-referrer" src="${esc(h.thumb)}" onerror="this.style.visibility='hidden'">`:'<div class="ph"></div>'}
-   <div class="tt"><b>${esc(h.title)}</b><small>${h.n} ${t('items')} · ${ago(h.ts)}${h.caption?' · 📝':''}</small></div>
-   <button class="ib" onclick="event.stopPropagation();menu(${i})"><svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button></div>`).join('');
+  const L=$('#histList');$('#hq').placeholder=t('search');$('#hSelBtn').textContent=S.hselMode?t('cancel'):t('select');
+  $('#hFilters').innerHTML=[['all','fAll'],['post','fPost'],['reel','fReel'],['profile','fProf']].map(([k,l])=>`<button class="${S.hf===k?'on':''}" onclick="setHF('${k}')">${t(l)}</button>`).join('');
+  $('#hBar').innerHTML=S.hselMode&&S.hsel.size?`<button class="red" onclick="delSelected(false)">${t('delSel')(S.hsel.size)}</button><button class="red" onclick="delSelected(true)">${t('delSelF')(S.hsel.size)}</button>`:'';
+  const idx=histIdx();
+  if(!idx.length){L.innerHTML=`<div class="empty"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.100 5l-1.400 1.400A9 9 0 1 0 13 3zm-1 5v5l4.200 2.500.8-1.300-3.500-2.100V8z"/></svg>${t('emptyH')}</div>`;return}
+  L.innerHTML=idx.map(i=>{const h=S.hist[i];return `<div class="hist" onclick="hrowTap(${i})">${S.hselMode?`<span class="chk ${S.hsel.has(h.ts)?'on':''}">${S.hsel.has(h.ts)?'✓':''}</span>`:''}${h.thumb?`<img referrerpolicy="no-referrer" src="${esc(h.thumb)}" onerror="this.style.visibility='hidden'">`:'<div class="ph"></div>'}
+   <div class="tt"><b>${esc(h.title)}</b><small>${h.n} ${t('items')} · ${ago(h.ts)}${h.caption?' · 📝':''}${(h.files&&h.files.length)?' · 📁'+h.files.length:''}</small></div>
+   ${S.hselMode?'':`<button class="ib" onclick="event.stopPropagation();menu(${i})"><svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>`}</div>`}).join('');
 }
 function clearHist(){S.hist=[];save();renderHist()}
 const IC={dl:'M11 3h2v9l3.500-3.500 1.400 1.400L12 15.800 6.100 9.900l1.400-1.400L11 12zM5 19h14v2H5z',link:'M3.900 12a3.100 3.100 0 0 1 3.100-3.100h4V7H7a5 5 0 0 0 0 10h4v-1.900H7A3.100 3.100 0 0 1 3.900 12zM8 13h8v-2H8zm9-6h-4v1.900h4a3.100 3.100 0 0 1 0 6.200h-4V17h4a5 5 0 0 0 0-10z',ext:'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.100 0 2-.9 2-2v-7h-2zM14 3v2h3.600l-9.800 9.800 1.400 1.400L19 6.400V10h2V3z',share:'M18 16.100c-.8 0-1.500.3-2 .8l-7.100-4.200a3 3 0 0 0 0-1.400L16 7.200A3 3 0 1 0 15 5l0 .2L7.900 9.300a3 3 0 1 0 0 5.400L15 18.900V19a3 3 0 1 0 3-2.900z',del:'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z'};
@@ -556,7 +636,8 @@ function menu(i){
   $('#sheet').innerHTML=`<div class="h"></div>
    <button onclick="hAct('re',${i})">${ic('dl')}${t('redl')}</button><button onclick="hAct('copy',${i})">${ic('link')}${t('copyL')}</button>
    <button onclick="hAct('ig',${i})">${ic('ext')}${t('viewIg')}</button><button onclick="hAct('share',${i})">${ic('share')}${t('share')}</button>
-   <button class="red" onclick="hAct('del',${i})">${ic('del')}${t('del')}</button>`;
+   <button class="red" onclick="hAct('del',${i})">${ic('del')}${t('del')}</button>
+   ${(h.files&&h.files.length)?`<button class="red" onclick="hAct('delf',${i})">${ic('del')}${t('delf')}</button>`:''}`;
   $('#sheetBg').classList.add('show');
 }
 function closeSheet(e){if(!e||e.target.id==='sheetBg')$('#sheetBg').classList.remove('show')}
@@ -567,6 +648,7 @@ function hAct(a,i){
   if(a==='ig')B('openUrl',h.link);
   if(a==='share')B('share',h.link);
   if(a==='del'){S.hist.splice(i,1);save();renderHist()}
+  if(a==='delf'){B('deleteFiles',JSON.stringify((h.files||[]).map(f=>f.u)));S.hist.splice(i,1);save();renderHist()}
 }
 function openHow(){
   $('#sheet').innerHTML=`<div class="h"></div><h3 style="padding:6px 18px 12px">${t('howT')}</h3><ul class="how" style="list-style:none">${['how1','how2','how3','how4'].map(k=>`<li>${t(k)}</li>`).join('')}</ul>`;
@@ -584,7 +666,7 @@ window.__back=()=>{
 
 /* ---------- init ---------- */
 $('#link').addEventListener('keydown',e=>{if(e.key==='Enter')start()});
-setTheme(S.theme);renderSw();
+setTheme(S.theme);renderSw();renderFavs();autoBackup();
 try{$('#concV').textContent=B('getConcurrency')||2}catch(e){}
 try{window.__state(B('getState')||'{}')}catch(e){}
 applyLang();

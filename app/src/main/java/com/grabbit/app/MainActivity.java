@@ -36,6 +36,10 @@ public class MainActivity extends Activity {
     private static final int REQ_BROWSE = 13;
     private static final int REQ_EXPORT = 14;
     private static final int REQ_IMPORT = 15;
+    private static final int REQ_UNLOCK = 16;
+    private boolean pendingPaste = false;
+    private boolean unlocked = false;
+    private long lastBg = 0;
     private String pendingExport = "";
 
     private WebView web;
@@ -58,6 +62,7 @@ public class MainActivity extends Activity {
             @Override public String scrape(String url) { return scrapeWithWebView(url); }
         });
         settings = getSharedPreferences("settings", MODE_PRIVATE);
+        InstaApi.quality = settings.getInt("quality", 0);
         dlPool = newPool(settings.getInt("concurrency", 2));
 
         web = new WebView(this);
@@ -76,6 +81,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        if (lockEnabled()) web.setVisibility(View.INVISIBLE);
         web.loadUrl("file:///android_asset/index.html");
 
         handleIntent(getIntent());
@@ -110,6 +116,7 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         if (i == null) return;
+        if ("com.grabbit.app.PASTE".equals(i.getAction())) pendingPaste = true;
         if (Intent.ACTION_SEND.equals(i.getAction())) {
             String t = i.getStringExtra(Intent.EXTRA_TEXT);
             if (t != null) pendingShared = t;
@@ -119,7 +126,20 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) pushClip();
+        if (hasFocus) {
+            if (pendingPaste) {
+                pendingPaste = false;
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    ClipData d = cm == null ? null : cm.getPrimaryClip();
+                    if (d != null && d.getItemCount() > 0 && d.getItemAt(0).getText() != null) {
+                        callJs("__shared", d.getItemAt(0).getText().toString());
+                    }
+                } catch (Exception ignored) { }
+            } else {
+                pushClip();
+            }
+        }
     }
 
     private void pushClip() {
@@ -138,9 +158,47 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
+    private boolean lockEnabled() {
+        return settings != null && settings.getBoolean("applock", false);
+    }
+
+    /** Asks for the phone's fingerprint / PIN / pattern when the app lock is on. */
+    private void requireUnlock() {
+        if (!lockEnabled()) { unlocked = true; web.setVisibility(View.VISIBLE); return; }
+        if (unlocked && System.currentTimeMillis() - lastBg < 60000) return;
+        android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        Intent i = km == null ? null : km.createConfirmDeviceCredentialIntent("Grabbit", null);
+        if (i == null) { unlocked = true; web.setVisibility(View.VISIBLE); return; } // phone has no screen lock
+        unlocked = false;
+        web.setVisibility(View.INVISIBLE);
+        startActivityForResult(i, REQ_UNLOCK);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        lastBg = System.currentTimeMillis();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (web != null) requireUnlock();
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_UNLOCK) {
+            if (res == RESULT_OK) {
+                unlocked = true;
+                lastBg = System.currentTimeMillis();
+                web.setVisibility(View.VISIBLE);
+            } else {
+                finishAffinity();
+            }
+            return;
+        }
         if (req == REQ_LOGIN) {
             callJs("__state", stateJson());
         } else if (req == REQ_EXPORT && res == RESULT_OK && data != null && data.getData() != null) {
@@ -468,7 +526,7 @@ public class MainActivity extends Activity {
                             callJs("__dl", id, "start", "");
                             try {
                                 String saved = Downloader.save(MainActivity.this, it.getString("url"),
-                                        it.getString("name"), "video".equals(it.optString("kind")));
+                                        it.getString("name"), "video".equals(it.optString("kind")), it.optString("sub", ""));
                                 callJs("__dl", id, "done", saved == null ? "" : saved);
                                 DlService.report(getApplicationContext(), true);
                             } catch (Exception e) {
@@ -540,6 +598,84 @@ public class MainActivity extends Activity {
                     Intent i = new Intent(MainActivity.this, BrowserActivity.class);
                     i.putExtra("url", url);
                     startActivityForResult(i, REQ_BROWSE);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setQuality(int q) { InstaApi.quality = Math.max(0, Math.min(2, q)); settings.edit().putInt("quality", InstaApi.quality).apply(); }
+
+        @JavascriptInterface
+        public int getQuality() { return InstaApi.quality; }
+
+        @JavascriptInterface
+        public void setAppLock(boolean on) { settings.edit().putBoolean("applock", on).apply(); }
+
+        @JavascriptInterface
+        public boolean getAppLock() { return settings.getBoolean("applock", false); }
+
+        /** Deletes files this app saved (content:// uris). Returns how many were removed. */
+        @JavascriptInterface
+        public int deleteFiles(String urisJson) {
+            int n = 0;
+            try {
+                JSONArray a = new JSONArray(urisJson);
+                for (int i = 0; i < a.length(); i++) {
+                    try {
+                        if (getContentResolver().delete(Uri.parse(a.getString(i)), null, null) > 0) n++;
+                    } catch (Exception ignored) { }
+                }
+            } catch (Exception ignored) { }
+            return n;
+        }
+
+        @JavascriptInterface
+        public void shareFile(final String uri, final String kind) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("video".equals(kind) ? "video/*" : "image/*");
+                        i.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(i, "Share"));
+                    } catch (Exception e) {
+                        toast("File not found (maybe deleted)");
+                    }
+                }
+            });
+        }
+
+        /** Saves only the sound of a downloaded video as .m4a in Music/Grabbit. */
+        @JavascriptInterface
+        public void extractAudio(final String uri, final String name) {
+            apiPool.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        String u = Downloader.extractAudio(MainActivity.this, uri, name);
+                        toastMsg(u.isEmpty() ? "Couldn't save the audio" : "Audio saved to Music/Grabbit");
+                    } catch (Exception e) {
+                        toastMsg("Audio: " + e.getMessage());
+                    }
+                }
+            });
+        }
+
+        /** items: [{id,url}] -> callback __sizes({id: bytes}) */
+        @JavascriptInterface
+        public void headSizes(final String itemsJson) {
+            apiPool.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        JSONArray a = new JSONArray(itemsJson);
+                        JSONObject out = new JSONObject();
+                        for (int i = 0; i < a.length() && i < 40; i++) {
+                            JSONObject it = a.getJSONObject(i);
+                            long sz = Downloader.remoteSize(it.getString("url"));
+                            if (sz > 0) out.put(it.getString("id"), sz);
+                        }
+                        callJs("__sizes", out.toString());
+                    } catch (Exception ignored) { }
                 }
             });
         }
