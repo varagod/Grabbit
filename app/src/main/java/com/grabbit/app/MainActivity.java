@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CrashLog.install(this);
         getWindow().setStatusBarColor(Color.parseColor("#0B0A14"));
         getWindow().setNavigationBarColor(Color.parseColor("#0B0A14"));
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -78,6 +79,14 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return true; // the UI never navigates away
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                // The WebView's renderer died (usually low memory). Rebuild the page instead of crashing the app.
+                CrashLog.store(MainActivity.this, "WebView renderer gone (crashed=" + d.didCrash() + ")");
+                runOnUiThread(new Runnable() { @Override public void run() { recreate(); } });
+                return true;
             }
         });
         setContentView(web);
@@ -503,8 +512,9 @@ public class MainActivity extends Activity {
                         out = err(e.code, e.getMessage());
                     } catch (java.io.IOException e) {
                         out = err("network", "Network error. Check your internet / VPN");
-                    } catch (Exception e) {
-                        out = err("generic", String.valueOf(e.getMessage()));
+                    } catch (Throwable e) {
+                        CrashLog.store(MainActivity.this, "resolve(" + input + ")\n" + CrashLog.trace(e));
+                        out = err("generic", String.valueOf(e));
                     }
                     callJs("__res", reqId, out);
                 }
@@ -601,6 +611,12 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public String getCrash() { return CrashLog.last(MainActivity.this); }
+
+        @JavascriptInterface
+        public void clearCrash() { CrashLog.clear(MainActivity.this); }
 
         @JavascriptInterface
         public void setQuality(int q) { InstaApi.quality = Math.max(0, Math.min(2, q)); settings.edit().putInt("quality", InstaApi.quality).apply(); }

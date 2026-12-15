@@ -187,6 +187,10 @@ public class InstaApi {
     }
 
     private Resp request(String urlStr, boolean useCookies, boolean apiHeaders, String ua) throws IOException, ApiException {
+        return request(urlStr, useCookies, apiHeaders, ua, true);
+    }
+
+    private Resp request(String urlStr, boolean useCookies, boolean apiHeaders, String ua, boolean jar) throws IOException, ApiException {
         boolean authed = useCookies && isLoggedIn();
         gate(authed);
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -205,7 +209,7 @@ public class InstaApi {
         } else {
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
         }
-        if (!authed) {
+        if (!authed && jar) {
             String aj = anonCookies();
             if (!aj.isEmpty()) c.setRequestProperty("Cookie", aj);
         }
@@ -369,7 +373,18 @@ public class InstaApi {
     private JSONObject post(String code) throws Exception {
         try {
             JSONObject a = postAnonymous(code);
-            if (a != null && a.getJSONArray("items").length() > 0) return a;
+            if (a != null && a.getJSONArray("items").length() > 0) {
+                if (!a.optBoolean("partial") || !isLoggedIn()) return a;
+                // preview-only result may miss photos: with an account, ask for the complete post
+                try {
+                    return postApi(code);
+                } catch (ApiException e) {
+                    if (e.code.equals("cooldown") || e.code.equals("limit")) throw e;
+                    return a;
+                } catch (Exception e) {
+                    return a;
+                }
+            }
         } catch (ApiException e) {
             if (e.code.equals("cooldown") || e.code.equals("limit")) throw e;
         } catch (IOException | JSONException ignored) { }
@@ -439,11 +454,12 @@ public class InstaApi {
                 BASE + "/reel/" + safe + "/", BASE + "/p/" + safe + "/"};
         String[] uas = {UA, UA, BOT_UA, TW_UA, TG_UA, WA_UA, BOT_UA, APP_UA};
         StringBuilder dbg = new StringBuilder();
+        JSONObject best = null; // incomplete result (link preview / screen scrape): keep looking for a full one
         for (int k = 0; k < pages.length; k++) {
             Resp r;
             try {
                 if (k > 0) { try { Thread.sleep(350); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); } }
-                r = request(pages[k], false, false, uas[k]);
+                r = request(pages[k], false, false, uas[k], k != 0);
             } catch (ApiException e) {
                 dbg.append(k).append(':').append(e.code).append(" | ");
                 continue;
@@ -456,7 +472,10 @@ public class InstaApi {
                     .append(r.body.length()).append(' ').append(flags(r.body)).append(" | ");
             if (r.code != 200 || login) continue;
             JSONObject out = fromHtml(r.body, safe);
-            if (out != null) { lastDebug = dbg.toString(); return out; }
+            if (out != null) {
+                if (!out.optBoolean("partial")) { lastDebug = dbg.toString(); return out; }
+                best = better(best, out);
+            }
         }
         // hidden browser: renders the embed page like Chrome and reads the real <video>/<img>
         WebScraper sc = scraper;
@@ -465,11 +484,16 @@ public class InstaApi {
             dbg.append("web:").append(js == null ? "none " + webInfo : "got");
             if (js != null) {
                 JSONObject out = fromScrape(js, safe);
-                if (out != null) { lastDebug = dbg.toString(); return out; }
+                if (out != null) best = better(best, out);
             }
         }
         lastDebug = dbg.toString();
-        return null;
+        return best;
+    }
+
+    private static JSONObject better(JSONObject a, JSONObject b) throws JSONException {
+        if (a == null) return b;
+        return b.getJSONArray("items").length() > a.getJSONArray("items").length() ? b : a;
     }
 
     private JSONObject wrap(String owner, String ownerPic, String caption, JSONArray items, boolean video, String code) throws JSONException {
@@ -519,7 +543,7 @@ public class InstaApi {
                 }
             }
             if (items.length() == 0) return null;
-            return wrap(owner, "", o.optString("c", "").trim(), items, v != null && v.length() > 0, code);
+            return wrap(owner, "", o.optString("c", "").trim(), items, v != null && v.length() > 0, code).put("partial", true);
         } catch (Exception e) {
             return null;
         }
@@ -716,7 +740,7 @@ public class InstaApi {
         it.put("thumb", image.isEmpty() ? video : image);
         it.put("name", owner + "_" + code + "_1" + (isVideo ? ".mp4" : ".jpg"));
         items.put(it);
-        return wrap(owner, "", ogCaption(title, metaContent(html, "og:description")), items, isVideo, code);
+        return wrap(owner, "", ogCaption(title, metaContent(html, "og:description")), items, isVideo, code).put("partial", true);
     }
 
     private void collectGql(JSONObject node, String base, JSONArray out, int[] n) throws JSONException {
@@ -735,12 +759,13 @@ public class InstaApi {
         String img = node.optString("display_url", "");
         String url = !video.isEmpty() ? video : img;
         if (url.isEmpty()) return;
+        String small = node.optString("thumbnail_src", "");
         n[0]++;
         JSONObject o = new JSONObject();
         o.put("id", base + "_" + n[0]);
         o.put("kind", !video.isEmpty() ? "video" : "image");
         o.put("url", url);
-        o.put("thumb", img.isEmpty() ? url : img);
+        o.put("thumb", !small.isEmpty() ? small : (img.isEmpty() ? url : img));
         o.put("name", base + "_" + n[0] + (!video.isEmpty() ? ".mp4" : ".jpg"));
         out.put(o);
     }
