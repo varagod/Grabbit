@@ -487,8 +487,46 @@ public class InstaApi {
                 if (out != null) best = better(best, out);
             }
         }
+        // Only a small cropped link-preview picture was found: ask for the full-size first photo
+        if (best != null && best.optBoolean("partial")) {
+            try {
+                JSONArray bi = best.getJSONArray("items");
+                if (bi.length() == 1 && "image".equals(bi.getJSONObject(0).optString("kind"))) {
+                    String full = mediaFull(safe);
+                    if (full != null) {
+                        bi.getJSONObject(0).put("url", full);
+                        best.put("fullFirst", true);
+                        dbg.append("full:ok ");
+                    } else {
+                        best.put("lowres", true);
+                        dbg.append("full:no ");
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
         lastDebug = dbg.toString();
         return best;
+    }
+
+    /** /p/CODE/media/?size=l redirects to the full-size first photo of public posts (when Instagram still allows it). */
+    private static String mediaFull(String code) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(BASE + "/p/" + code + "/media/?size=l").openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(12000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", UA);
+            int rc = c.getResponseCode();
+            String ct = c.getContentType();
+            String fu = c.getURL().toString();
+            boolean cdn = fu.contains("cdninstagram.com") || fu.contains("fbcdn.net");
+            if (rc == 200 && cdn && ct != null && ct.startsWith("image/")) return fu;
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        return null;
     }
 
     private static JSONObject better(JSONObject a, JSONObject b) throws JSONException {
