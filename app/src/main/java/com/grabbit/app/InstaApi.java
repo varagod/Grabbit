@@ -455,6 +455,7 @@ public class InstaApi {
         String[] uas = {UA, UA, BOT_UA, TW_UA, TG_UA, WA_UA, BOT_UA, APP_UA};
         StringBuilder dbg = new StringBuilder();
         JSONObject best = null; // incomplete result (link preview / screen scrape): keep looking for a full one
+        boolean videoHint = false;
         for (int k = 0; k < pages.length; k++) {
             Resp r;
             try {
@@ -471,6 +472,7 @@ public class InstaApi {
             dbg.append(k).append(':').append(r.code).append(login ? "L" : "").append(" len=")
                     .append(r.body.length()).append(' ').append(flags(r.body)).append(" | ");
             if (r.code != 200 || login) continue;
+            if (looksVideo(r.body)) videoHint = true;
             JSONObject out = fromHtml(r.body, safe);
             if (out != null) {
                 if (!out.optBoolean("partial")) { lastDebug = dbg.toString(); return out; }
@@ -491,7 +493,12 @@ public class InstaApi {
         if (best != null && best.optBoolean("partial")) {
             try {
                 JSONArray bi = best.getJSONArray("items");
-                if (bi.length() == 1 && "image".equals(bi.getJSONObject(0).optString("kind"))) {
+                boolean coverOnly = bi.length() == 1 && "image".equals(bi.getJSONObject(0).optString("kind"));
+                if (coverOnly && videoHint) {
+                    // the post is a video but Instagram only gave its cover picture
+                    best.put("videoCover", true);
+                    dbg.append("vid:cover ");
+                } else if (bi.length() == 1 && "image".equals(bi.getJSONObject(0).optString("kind"))) {
                     String full = mediaFull(safe);
                     if (full != null) {
                         bi.getJSONObject(0).put("url", full);
@@ -531,7 +538,39 @@ public class InstaApi {
 
     private static JSONObject better(JSONObject a, JSONObject b) throws JSONException {
         if (a == null) return b;
-        return b.getJSONArray("items").length() > a.getJSONArray("items").length() ? b : a;
+        return score(b) > score(a) ? b : a;
+    }
+
+    /** More items win; then a real video beats a still cover; then an uncropped picture beats a square crop. */
+    private static int score(JSONObject o) {
+        try {
+            JSONArray it = o.getJSONArray("items");
+            int sc = it.length() * 100;
+            for (int i = 0; i < it.length(); i++) {
+                JSONObject x = it.getJSONObject(i);
+                if ("video".equals(x.optString("kind"))) sc += 20;
+                else if (!isCropUrl(x.optString("url"))) sc += 5;
+            }
+            return sc;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Instagram marks cropped / tiny square renditions in the CDN link (stp=c0.80.640.640a…, s640x640, s150x150). */
+    private static boolean isCropUrl(String u) {
+        if (u == null) return false;
+        int i = u.indexOf("stp=");
+        if (i < 0) return false;
+        int e = u.indexOf('&', i);
+        String stp = e < 0 ? u.substring(i) : u.substring(i, e);
+        return Pattern.compile("c\\d+\\.\\d+\\.\\d+\\.\\d+").matcher(stp).find()
+                || Pattern.compile("s(\\d+)x\\1").matcher(stp).find();
+    }
+
+    private static boolean looksVideo(String h) {
+        return h.contains("\"og:type\" content=\"video") || h.contains("\"is_video\":true")
+                || h.contains("video_versions") || h.contains("\"video_url\"");
     }
 
     private JSONObject wrap(String owner, String ownerPic, String caption, JSONArray items, boolean video, String code) throws JSONException {
