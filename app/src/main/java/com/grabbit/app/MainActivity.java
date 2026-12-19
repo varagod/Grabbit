@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     private static final int REQ_UNLOCK = 16;
     private boolean pendingPaste = false;
     private boolean unlocked = false;
+    private boolean unlockPending = false;
     private long lastBg = 0;
     private String pendingExport = "";
 
@@ -174,13 +175,21 @@ public class MainActivity extends Activity {
     /** Asks for the phone's fingerprint / PIN / pattern when the app lock is on. */
     private void requireUnlock() {
         if (!lockEnabled()) { unlocked = true; web.setVisibility(View.VISIBLE); return; }
+        if (unlockPending) return; // the lock screen is already showing (onStart runs again when it closes)
         if (unlocked && System.currentTimeMillis() - lastBg < 60000) return;
         android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
         Intent i = km == null ? null : km.createConfirmDeviceCredentialIntent("Grabbit", null);
         if (i == null) { unlocked = true; web.setVisibility(View.VISIBLE); return; } // phone has no screen lock
         unlocked = false;
         web.setVisibility(View.INVISIBLE);
-        startActivityForResult(i, REQ_UNLOCK);
+        unlockPending = true;
+        try {
+            startActivityForResult(i, REQ_UNLOCK);
+        } catch (Exception e) {
+            unlockPending = false;
+            unlocked = true;
+            web.setVisibility(View.VISIBLE);
+        }
     }
 
     @Override
@@ -199,6 +208,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_UNLOCK) {
+            unlockPending = false;
             if (res == RESULT_OK) {
                 unlocked = true;
                 lastBg = System.currentTimeMillis();
@@ -326,6 +336,12 @@ public class MainActivity extends Activity {
                     @Override public void onPageFinished(WebView v, String u) {
                         if (!started[0]) { started[0] = true; ui.postDelayed(poll, 800); }
                     }
+                    @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                        // the page crashed its renderer: give up on this page instead of taking the whole app down
+                        InstaApi.webInfo = "renderer crashed";
+                        latch.countDown();
+                        return true;
+                    }
                 });
                 w.loadUrl(pageUrl);
             }
@@ -368,6 +384,10 @@ public class MainActivity extends Activity {
                             result[0] = r;
                             latch.countDown();
                         }
+                    }
+                    @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                        latch.countDown();
+                        return true;
                     }
                     @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap f) { check(u); }
                     @Override public void doUpdateVisitedHistory(WebView v, String u, boolean reload) { check(u); }
@@ -424,6 +444,11 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             }
         });
+    }
+
+    /** Files this app saved live in the media store; refuse any other content:// address coming from the page. */
+    private static boolean mediaUri(String u) {
+        return u != null && u.startsWith("content://media/");
     }
 
     private static String err(String code, String msg) {
@@ -524,13 +549,24 @@ public class MainActivity extends Activity {
         /** items: [{id,url,name,kind}] */
         @JavascriptInterface
         public void download(String itemsJson) {
+            final java.util.List<JSONObject> list = new java.util.ArrayList<>();
             try {
                 JSONArray arr = new JSONArray(itemsJson);
-                DlService.add(getApplicationContext(), arr.length());
                 for (int i = 0; i < arr.length(); i++) {
-                    final JSONObject it = arr.getJSONObject(i);
-                    final String id = it.getString("id");
-                    callJs("__dl", id, "queued", "");
+                    JSONObject it = arr.getJSONObject(i);
+                    it.getString("id"); it.getString("url"); it.getString("name"); // must exist
+                    list.add(it);
+                }
+            } catch (Exception e) {
+                toast("Couldn't start the download");
+                return;
+            }
+            if (list.isEmpty()) return;
+            DlService.add(getApplicationContext(), list.size());
+            for (final JSONObject it : list) {
+                final String id = it.optString("id");
+                callJs("__dl", id, "queued", "");
+                try {
                     dlPool.execute(new Runnable() {
                         @Override public void run() {
                             callJs("__dl", id, "start", "");
@@ -539,15 +575,16 @@ public class MainActivity extends Activity {
                                         it.getString("name"), "video".equals(it.optString("kind")), it.optString("sub", ""));
                                 callJs("__dl", id, "done", saved == null ? "" : saved);
                                 DlService.report(getApplicationContext(), true);
-                            } catch (Exception e) {
+                            } catch (Throwable e) {
                                 callJs("__dl", id, "error", String.valueOf(e.getMessage()));
                                 DlService.report(getApplicationContext(), false);
                             }
                         }
                     });
+                } catch (java.util.concurrent.RejectedExecutionException e) {
+                    callJs("__dl", id, "error", "busy, try again");
+                    DlService.report(getApplicationContext(), false);
                 }
-            } catch (Exception e) {
-                toast("Couldn't start the download");
             }
         }
 
@@ -577,6 +614,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openUrl(String url) {
+            if (url == null || !url.startsWith("https://")) return;
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Exception ignored) { }
@@ -588,6 +626,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     try {
+                        if (!mediaUri(uri)) throw new IllegalArgumentException();
                         Uri u = Uri.parse(uri);
                         Intent i = new Intent(Intent.ACTION_VIEW);
                         i.setDataAndType(u, "video".equals(kind) ? "video/*" : "image/*");
@@ -638,6 +677,7 @@ public class MainActivity extends Activity {
                 JSONArray a = new JSONArray(urisJson);
                 for (int i = 0; i < a.length(); i++) {
                     try {
+                        if (!mediaUri(a.getString(i))) continue;
                         if (getContentResolver().delete(Uri.parse(a.getString(i)), null, null) > 0) n++;
                     } catch (Exception ignored) { }
                 }
@@ -650,6 +690,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
                     try {
+                        if (!mediaUri(uri)) throw new IllegalArgumentException();
                         Intent i = new Intent(Intent.ACTION_SEND);
                         i.setType("video".equals(kind) ? "video/*" : "image/*");
                         i.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
@@ -668,6 +709,7 @@ public class MainActivity extends Activity {
             apiPool.execute(new Runnable() {
                 @Override public void run() {
                     try {
+                        if (!mediaUri(uri)) throw new IllegalArgumentException("not a saved video");
                         String u = Downloader.extractAudio(MainActivity.this, uri, name);
                         toastMsg(u.isEmpty() ? "Couldn't save the audio" : "Audio saved to Music/Grabbit");
                     } catch (Exception e) {

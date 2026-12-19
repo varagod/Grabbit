@@ -381,7 +381,8 @@ function clearInp(){$('#link').value='';$('#err').classList.remove('show')}
 /* ---------- resolve ---------- */
 let reqN=0;const pending={};
 window.__res=(id,json)=>{const cb=pending[id];delete pending[id];if(cb){try{cb(JSON.parse(json))}catch(e){cb({ok:false,error:String(e)})}}};
-function resolve(input,cb){const id='r'+(++reqN);pending[id]=cb;B('resolve',id,input)}
+function resolve(input,cb){const id='r'+(++reqN);pending[id]=cb;B('resolve',id,input);
+  setTimeout(()=>{const c=pending[id];if(c){delete pending[id];c({ok:false,code:'network',error:'timeout'})}},120000)}
 /* cooldown between Instagram requests (protects the IP / account from rate limits) */
 let lockUntil=0;try{lockUntil=+localStorage.getItem('grabbit_lock')||0}catch(e){}
 const lockLeft=()=>Math.max(0,Math.ceil((lockUntil-Date.now())/1000));
@@ -407,14 +408,14 @@ function showErr(r,input){
 }
 function start(){
   const v=$('#link').value.trim();if(!v){toast(t('needLink'));return}
-  open(v,true);
+  openInput(v,true);
 }
 function afterReq(r,sec){
   const c=r.ok?'':(r.code||'');
   if(c==='badlink'||c==='network'||c==='login')return;
   setLock(['rate','cooldown','limit'].includes(c)?120:sec);
 }
-function open(input,fresh){
+function openInput(input,fresh){
   if(S.busy)return;
   if(lockLeft()>0){toast(WAITMSG(lockLeft()));return}
   $('#err').classList.remove('show');setBusy(true);
@@ -473,7 +474,7 @@ function renderResult(){
 }
 function toggle(i){const it=S.cur.items[i];S.sel.has(it.id)?S.sel.delete(it.id):S.sel.add(it.id);renderResult()}
 function toggleAll(){const d=S.cur;S.sel.size===d.items.length?S.sel.clear():d.items.forEach(i=>S.sel.add(i.id));renderResult()}
-function openProfile(){if(S.cur&&S.cur.owner)open('ig://profile/'+S.cur.owner,false)}
+function openProfile(){if(S.cur&&S.cur.owner)openInput('ig://profile/'+S.cur.owner,false)}
 function loadMore(btn){
   const d=S.cur;if(!d||!d.next||S.busy)return;
   if(lockLeft()>0){toast(WAITMSG(lockLeft()));return}
@@ -507,9 +508,9 @@ function capSheet(src){
   $('#sheetBg').classList.add('show');
 }
 function capCopy(k){const p=capParts(S.capSrc.caption);const txt=k==='tags'?p.tags.join(' '):k==='text'?p.text:p.all;B('copy',txt);toast(t(k==='tags'?'tagsCopied':k==='text'?'capCopied':'allCopied'))}
-function capProfile(){const o=S.capSrc.owner;closeSheet();go('home');open('ig://profile/'+o,true)}
-function openAct(i){open(S.cur.actions[i].url,false)}
-function openNext(i){open(S.cur.items[i].next,false)}
+function capProfile(){const o=S.capSrc.owner;closeSheet();go('home');openInput('ig://profile/'+o,true)}
+function openAct(i){openInput(S.cur.actions[i].url,false)}
+function openNext(i){openInput(S.cur.items[i].next,false)}
 function back(){if(S.stack.length>1){S.stack.pop();showData(S.stack[S.stack.length-1],false)}}
 function updateDock(){
   const d=S.cur;const show=S.tab==='home'&&d&&d.type!=='highlights'&&d.items.length&&(d.type!=='profile'||S.sel.size>0);
@@ -525,11 +526,12 @@ function dlSelected(){
   S.dlCtx=S.dlCtx||{};items.forEach(i=>{S.status[i.id]='q';S.dlCtx[i.id]={d:d,it:d.items.find(x=>x.id===i.id)}});renderResult();
   B('download',JSON.stringify(items));
 }
+let rq=0;function queueRender(){if(rq)return;rq=setTimeout(()=>{rq=0;if(S.cur)renderResult()},150)}
 window.__dl=(id,st,msg)=>{
   const m={queued:'q',start:'s',done:'d',error:'e'}[st];S.status[id]=m;
   if(st==='error')toast(t('failed')+': '+msg);
   if(st==='done')recordFile(id,msg);
-  if(S.cur){renderResult()}
+  queueRender();
   if(st==='done'){const ids=S.cur?S.cur.items.filter(i=>S.sel.has(i.id)).map(i=>i.id):[];if(ids.length&&ids.every(x=>S.status[x]==='d'))toast(t('doneAll'))}
 };
 
@@ -559,11 +561,14 @@ window.__import=txt=>{
   try{
     const o=JSON.parse(txt);if(!o||o.app!=='grabbit'||!Array.isArray(o.hist))throw 0;
     const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
-    const clean=o.hist.slice(0,300).map(h=>({link:str(h.link,300),title:str(h.title,100),type:str(h.type,20),owner:str(h.owner,60),ownerPic:str(h.ownerPic,600),caption:str(h.caption,3000),thumb:str(h.thumb,600),n:+h.n||0,ts:+h.ts||0,
+    const OWN=/^[A-Za-z0-9._]{1,30}$/;const own=v=>typeof v==='string'&&OWN.test(v)?v:'';
+    const lnk=v=>typeof v==='string'&&/^https:\/\/(www\.)?instagram\.com\/[^\s"'<>]*$/.test(v)?v.slice(0,300):'';
+    const img=v=>typeof v==='string'&&/^https:\/\//.test(v)?v.slice(0,600):'';
+    const clean=o.hist.slice(0,300).map(h=>({link:lnk(h.link),title:str(h.title,100),type:['post','reel','stories','highlight','profile'].includes(h.type)?h.type:'post',owner:own(h.owner),ownerPic:img(h.ownerPic),caption:str(h.caption,3000),thumb:img(h.thumb),n:+h.n||0,ts:+h.ts||0,
       files:Array.isArray(h.files)?h.files.slice(0,60).filter(f=>f&&typeof f.u==='string'&&f.u.startsWith('content://')).map(f=>({u:f.u.slice(0,300),k:f.k==='video'?'video':'image'})):[]})).filter(h=>h.ts);
     const seen=new Set(S.hist.map(h=>h.link+'|'+h.ts));let add=0;
     clean.forEach(h=>{const k=h.link+'|'+h.ts;if(!seen.has(k)){seen.add(k);S.hist.push(h);add++}});
-    if(Array.isArray(o.favs))o.favs.slice(0,100).forEach(f=>{if(f&&typeof f.o==='string'&&!isFav(f.o.slice(0,60)))S.favs.push({o:f.o.slice(0,60),pic:str(f.pic,600)})});renderFavs();
+    if(Array.isArray(o.favs))o.favs.slice(0,100).forEach(f=>{if(f&&own(f.o)&&!isFav(f.o))S.favs.push({o:f.o,pic:img(f.pic)})});renderFavs();
     S.hist.sort((a,b)=>b.ts-a.ts);S.hist=S.hist.slice(0,100);save();renderHist();toast(t('histRestored')(add));
   }catch(e){toast(t('histBad'))}
 };
@@ -601,7 +606,7 @@ function toggleFav(){const d=S.cur;if(!d||!d.owner)return;
   if(isFav(d.owner))S.favs=S.favs.filter(f=>f.o!==d.owner);else S.favs.unshift({o:d.owner,pic:d.ownerPic||''});
   save();renderFavs();renderResult()}
 function renderFavs(){const e=$('#favs');if(!e)return;
-  e.innerHTML=S.favs.map((f,i)=>`<span class="chipf" onclick="open('ig://profile/${esc(f.o)}',true)">${f.pic?`<img referrerpolicy="no-referrer" src="${esc(f.pic)}" onerror="this.style.visibility='hidden'">`:'<i></i>'}<span>${esc(f.o)}</span></span>`).join('')}
+  e.innerHTML=S.favs.map((f,i)=>`<span class="chipf" data-o="${esc(f.o)}" onclick="openInput('ig://profile/'+this.dataset.o,true)">${f.pic?`<img referrerpolicy="no-referrer" src="${esc(f.pic)}" onerror="this.style.visibility='hidden'">`:'<i></i>'}<span>${esc(f.o)}</span></span>`).join('')}
 async function grabAllHL(){
   const d=S.cur;if(!d||d.type!=='highlights'||bulk)return;
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));const all=[];bulk={cancel:false,n:0};renderResult();

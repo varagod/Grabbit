@@ -58,6 +58,7 @@ public class InstaApi {
     private static final long COOLDOWN_MS = 15L * 60 * 1000;
 
     private static void gate(boolean authed) throws ApiException {
+        long wait;
         synchronized (LOCK) {
             long now = System.currentTimeMillis();
             if (authed && now < cooldownUntil) {
@@ -70,11 +71,12 @@ public class InstaApi {
                 throw E("limit", "Hourly safety limit reached. Wait a little before the next request");
             }
             HOURLY.addLast(now);
-            long wait = lastAuthedCall + 1200 + RNG.nextInt(1500) - now;
-            if (wait > 0) {
-                try { Thread.sleep(wait); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-            }
-            lastAuthedCall = System.currentTimeMillis();
+            long slot = Math.max(now, lastAuthedCall + 1200 + RNG.nextInt(1500));
+            lastAuthedCall = slot;
+            wait = slot - now;
+        }
+        if (wait > 0) {
+            try { Thread.sleep(wait); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
     }
 
@@ -114,7 +116,7 @@ public class InstaApi {
 
     private final SharedPreferences prefs;
     private static String cookieCache = null;
-    private static final Map<String, String> USER_ID_CACHE = new HashMap<>();
+    private static final Map<String, String> USER_ID_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     public InstaApi(Context ctx) {
         prefs = ctx.getSharedPreferences("session", Context.MODE_PRIVATE);
@@ -191,12 +193,16 @@ public class InstaApi {
     }
 
     private Resp request(String urlStr, boolean useCookies, boolean apiHeaders, String ua, boolean jar) throws IOException, ApiException {
+        return request(urlStr, useCookies, apiHeaders, ua, jar, 0);
+    }
+
+    private Resp request(String urlStr, boolean useCookies, boolean apiHeaders, String ua, boolean jar, int depth) throws IOException, ApiException {
         boolean authed = useCookies && isLoggedIn();
         gate(authed);
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
-        c.setInstanceFollowRedirects(true);
+        c.setInstanceFollowRedirects(!authed); // with the account we follow redirects ourselves (see below)
         c.setRequestProperty("User-Agent", ua);
         c.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
         if (apiHeaders) {
@@ -222,6 +228,19 @@ public class InstaApi {
         try {
             Resp r = new Resp();
             r.code = c.getResponseCode();
+            if (authed && r.code >= 300 && r.code < 400) {
+                String loc = c.getHeaderField("Location");
+                if (loc != null && depth < 4) {
+                    URL nu = new URL(c.getURL(), loc);
+                    String h = nu.getHost();
+                    if (!"https".equals(nu.getProtocol()) || h == null
+                            || !(h.equals("instagram.com") || h.endsWith(".instagram.com"))) {
+                        throw E("http", "Blocked a redirect away from Instagram");
+                    }
+                    c.disconnect();
+                    return request(nu.toString(), useCookies, apiHeaders, ua, jar, depth + 1);
+                }
+            }
             r.finalUrl = c.getURL().toString();
             InputStream is = r.code >= 400 ? c.getErrorStream() : c.getInputStream();
             r.body = is == null ? "" : readAll(is);
@@ -293,7 +312,7 @@ public class InstaApi {
         Matcher m = URL_IN_TEXT.matcher(s);
         String url;
         if (m.find()) {
-            url = m.group();
+            url = m.group().replaceAll("[)\\]}>.,;:!?\"'\u060C\u061B\u00BB]+$", "");
             if (!url.startsWith("http")) url = "https://" + url;
         } else if (s.matches("@?[A-Za-z0-9._]{1,30}")) {
             return profile(s.replace("@", ""));
@@ -328,7 +347,10 @@ public class InstaApi {
         }
 
         String first = segs.get(0);
-        if (first.matches("[A-Za-z0-9._]{1,30}")) return profile(first);
+        java.util.Set<String> notProfiles = new java.util.HashSet<>(java.util.Arrays.asList(
+                "explore", "accounts", "direct", "reels", "reel", "p", "tv", "stories", "share", "s", "about",
+                "legal", "privacy", "web", "developer", "directory", "challenge", "emails", "session", "oauth"));
+        if (!notProfiles.contains(first.toLowerCase()) && first.matches("[A-Za-z0-9._]{1,30}")) return profile(first);
         throw BAD_LINK;
     }
 
@@ -456,13 +478,16 @@ public class InstaApi {
         StringBuilder dbg = new StringBuilder();
         JSONObject best = null; // incomplete result (link preview / screen scrape): keep looking for a full one
         boolean videoHint = false;
+        final long t0 = System.currentTimeMillis();
         for (int k = 0; k < pages.length; k++) {
+            if (System.currentTimeMillis() - t0 > 50000) { dbg.append("time-budget | "); break; }
             Resp r;
             try {
                 if (k > 0) { try { Thread.sleep(350); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); } }
                 r = request(pages[k], false, false, uas[k], k != 0);
             } catch (ApiException e) {
                 dbg.append(k).append(':').append(e.code).append(" | ");
+                if ("rate".equals(e.code)) break; // Instagram is throttling this connection: stop hammering it
                 continue;
             } catch (IOException e) {
                 dbg.append(k).append(":io | ");

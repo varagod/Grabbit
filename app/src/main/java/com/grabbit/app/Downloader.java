@@ -31,12 +31,13 @@ public class Downloader {
         try {
             int code = c.getResponseCode();
             if (code != 200) throw new IOException("HTTP " + code);
+            long expected = c.getContentLengthLong(); // -1 when unknown (e.g. compressed)
             InputStream in = c.getInputStream();
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
-                    return saveScoped(ctx, in, name, video, sub);
+                    return saveScoped(ctx, in, name, video, sub, expected);
                 } else {
-                    return saveLegacy(ctx, in, name, video, sub);
+                    return saveLegacy(ctx, in, name, video, sub, expected);
                 }
             } finally {
                 in.close();
@@ -46,7 +47,7 @@ public class Downloader {
         }
     }
 
-    private static String saveScoped(Context ctx, InputStream in, String name, boolean video, String sub) throws IOException {
+    private static String saveScoped(Context ctx, InputStream in, String name, boolean video, String sub, long expected) throws IOException {
         ContentResolver cr = ctx.getContentResolver();
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
@@ -63,7 +64,8 @@ public class Downloader {
             OutputStream os = cr.openOutputStream(uri);
             if (os == null) throw new IOException("cannot open output");
             try {
-                copy(in, os);
+                long got = copy(in, os);
+                if (expected > 0 && got != expected) throw new IOException("incomplete download (" + got + "/" + expected + " bytes)");
             } finally {
                 os.close();
             }
@@ -77,7 +79,7 @@ public class Downloader {
         }
     }
 
-    private static String saveLegacy(Context ctx, InputStream in, String name, boolean video, String sub) throws IOException {
+    private static String saveLegacy(Context ctx, InputStream in, String name, boolean video, String sub, long expected) throws IOException {
         File dir = new File(Environment.getExternalStoragePublicDirectory(
                 video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES), FOLDER + subPath(sub));
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("cannot create folder");
@@ -85,13 +87,18 @@ public class Downloader {
         int i = 1;
         while (f.exists()) {
             int dot = name.lastIndexOf('.');
+            if (dot < 0) dot = name.length();
             f = new File(dir, name.substring(0, dot) + "_" + (i++) + name.substring(dot));
         }
         OutputStream os = new FileOutputStream(f);
+        boolean ok = false;
         try {
-            copy(in, os);
+            long got = copy(in, os);
+            if (expected > 0 && got != expected) throw new IOException("incomplete download (" + got + "/" + expected + " bytes)");
+            ok = true;
         } finally {
             os.close();
+            if (!ok) f.delete();
         }
         final String[] out = {null};
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
@@ -106,11 +113,13 @@ public class Downloader {
         return out[0] == null ? "" : out[0];
     }
 
-    private static void copy(InputStream in, OutputStream out) throws IOException {
+    private static long copy(InputStream in, OutputStream out) throws IOException {
         byte[] buf = new byte[16384];
         int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        long total = 0;
+        while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); total += n; }
         out.flush();
+        return total;
     }
 
     private static String subPath(String sub) {

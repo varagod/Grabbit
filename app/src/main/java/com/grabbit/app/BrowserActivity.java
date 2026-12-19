@@ -78,7 +78,24 @@ public class BrowserActivity extends Activity {
                 return host == null || !(host.equals("instagram.com") || host.endsWith(".instagram.com"));
             }
             @Override public void onPageFinished(WebView v, String u) { showTitle(u); }
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                setResult(RESULT_CANCELED);
+                finish();
+                return true; // don't let a crashed page kill the app
+            }
         });
+        // keep this browser signed in with the same account the app uses (cookies can be cleared by a cancelled login)
+        try {
+            InstaApi api = new InstaApi(this);
+            String have = cm.getCookie("https://www.instagram.com");
+            if (api.isLoggedIn() && (have == null || !have.contains("sessionid="))) {
+                for (String part : api.cookies().split(";")) {
+                    String p = part.trim();
+                    if (!p.isEmpty()) cm.setCookie("https://www.instagram.com", p + "; Domain=.instagram.com; Path=/; Secure");
+                }
+                cm.flush();
+            }
+        } catch (Exception ignored) { }
         root.addView(web, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
