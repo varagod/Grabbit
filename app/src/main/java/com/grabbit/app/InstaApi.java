@@ -84,6 +84,8 @@ public class InstaApi {
     private static volatile String lastDebug = "";
     /** Set by MainActivity when the hidden browser found nothing: final path, title, first words. */
     public static volatile String webInfo = "";
+    /** true after Instagram refused the saved login (the page then offers to log in again) */
+    public static volatile boolean expired = false;
 
     private static String shortUrl(String u) {
         if (u == null) return "";
@@ -145,11 +147,13 @@ public class InstaApi {
         if (enc.isEmpty()) { cookieCache = ""; return; } // can't store safely -> don't store
         prefs.edit().putString("cookies_enc", enc).putString("username", username).apply();
         cookieCache = cookies;
+        expired = false;
     }
 
     public synchronized void clearSession() {
         prefs.edit().clear().apply();
         cookieCache = "";
+        expired = false;
     }
 
     private static String cookieValue(String cookies, String name) {
@@ -261,8 +265,13 @@ public class InstaApi {
     }
 
     private JSONObject get(String path) throws IOException, ApiException {
+        boolean wasLoggedIn = isLoggedIn();
         Resp r = request(BASE + path, true, true);
         if (r.code == 404) throw NOT_FOUND;
+        if (wasLoggedIn && (r.code == 401 || r.body.contains("login_required") || r.body.contains("\"require_login\":true"))) {
+            expired = true;
+            throw E("expired", "Your Instagram login has expired. Log in again");
+        }
         if (r.code == 401 || r.code == 403 || r.body.contains("login_required")) throw NEED_LOGIN;
         if (r.code >= 400) throw E("http", "Instagram error (" + r.code + ")");
         try {
@@ -852,7 +861,12 @@ public class InstaApi {
             if (edges != null) {
                 for (int i = 0; i < edges.length(); i++) {
                     JSONObject child = edges.getJSONObject(i).optJSONObject("node");
-                    if (child != null) collectGql(child, base, out, n);
+                    if (child != null) {
+                        if (!child.has("taken_at_timestamp") && node.has("taken_at_timestamp")) {
+                            child.put("taken_at_timestamp", node.optLong("taken_at_timestamp"));
+                        }
+                        collectGql(child, base, out, n);
+                    }
                 }
                 return;
             }
@@ -869,6 +883,8 @@ public class InstaApi {
         o.put("url", url);
         o.put("thumb", !small.isEmpty() ? small : (img.isEmpty() ? url : img));
         o.put("name", base + "_" + n[0] + (!video.isEmpty() ? ".mp4" : ".jpg"));
+        long gts = node.optLong("taken_at_timestamp");
+        if (gts > 0) o.put("ts", gts);
         out.put(o);
     }
 
@@ -908,7 +924,12 @@ public class InstaApi {
     private void collect(JSONObject media, String base, JSONArray out, int[] n) throws JSONException {
         JSONArray car = media.optJSONArray("carousel_media");
         if (car != null && car.length() > 0) {
-            for (int i = 0; i < car.length(); i++) collect(car.getJSONObject(i), base, out, n);
+            long ts0 = media.optLong("taken_at");
+            for (int i = 0; i < car.length(); i++) {
+                JSONObject ch = car.getJSONObject(i);
+                if (!ch.has("taken_at") && ts0 > 0) ch.put("taken_at", ts0);
+                collect(ch, base, out, n);
+            }
             return;
         }
         n[0]++;
@@ -923,6 +944,8 @@ public class InstaApi {
         o.put("url", url);
         o.put("thumb", thumb(iv, url));
         o.put("name", base + "_" + n[0] + (video ? ".mp4" : ".jpg"));
+        long ts = media.optLong("taken_at");
+        if (ts > 0) o.put("ts", ts);
         out.put(o);
     }
 

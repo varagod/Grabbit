@@ -23,6 +23,7 @@ public class Downloader {
     private static final String FOLDER = "Grabbit";
 
     public static String save(Context ctx, String urlStr, String name, boolean video, String sub) throws IOException {
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -122,10 +123,67 @@ public class Downloader {
         return total;
     }
 
+    /** "owner/Reels" -> "/owner/Reels": each level is cleaned, "." / ".." levels are dropped, at most 3 levels. */
     private static String subPath(String sub) {
         if (sub == null) return "";
-        String c = sub.replaceAll("[^A-Za-z0-9._-]", "");
-        return c.isEmpty() ? "" : "/" + c;
+        StringBuilder sb = new StringBuilder();
+        int levels = 0;
+        for (String part : sub.split("/")) {
+            String c = part.replaceAll("[^A-Za-z0-9._-]", "");
+            if (c.isEmpty() || c.matches("\\.+")) continue;
+            sb.append('/').append(c);
+            if (++levels == 3) break;
+        }
+        return sb.toString();
+    }
+
+    /** Pixel size of a saved file plus a small JPEG preview (data URI) for the history list: {w,h,t}. */
+    public static org.json.JSONObject inspect(Context ctx, String uriStr, boolean video) {
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            Uri u = Uri.parse(uriStr);
+            android.graphics.Bitmap bmp = null;
+            int w = 0, h = 0;
+            if (video) {
+                android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
+                try {
+                    r.setDataSource(ctx, u);
+                    bmp = r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                } finally {
+                    r.release();
+                }
+                if (bmp != null) { w = bmp.getWidth(); h = bmp.getHeight(); }
+            } else {
+                android.graphics.BitmapFactory.Options op = new android.graphics.BitmapFactory.Options();
+                op.inJustDecodeBounds = true;
+                InputStream in = ctx.getContentResolver().openInputStream(u);
+                try { android.graphics.BitmapFactory.decodeStream(in, null, op); } finally { if (in != null) in.close(); }
+                w = op.outWidth;
+                h = op.outHeight;
+                int s = 1;
+                while (Math.max(w, h) / (s * 2) >= 400) s *= 2;
+                op = new android.graphics.BitmapFactory.Options();
+                op.inSampleSize = s;
+                in = ctx.getContentResolver().openInputStream(u);
+                try { bmp = android.graphics.BitmapFactory.decodeStream(in, null, op); } finally { if (in != null) in.close(); }
+            }
+            o.put("w", w);
+            o.put("h", h);
+            if (bmp != null) {
+                int big = Math.max(bmp.getWidth(), bmp.getHeight());
+                if (big > 240) {
+                    float f = 240f / big;
+                    bmp = android.graphics.Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bmp.getWidth() * f)),
+                            Math.max(1, Math.round(bmp.getHeight() * f)), true);
+                }
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, bo);
+                if (bo.size() < 30000) {
+                    o.put("t", "data:image/jpeg;base64," + android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP));
+                }
+            }
+        } catch (Throwable ignored) { }
+        return o;
     }
 
     /** Copies the audio track of a saved video into Music/Grabbit (as .m4a). Returns the new uri or "". */

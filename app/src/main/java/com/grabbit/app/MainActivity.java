@@ -130,6 +130,8 @@ public class MainActivity extends Activity {
         if (Intent.ACTION_SEND.equals(i.getAction())) {
             String t = i.getStringExtra(Intent.EXTRA_TEXT);
             if (t != null) pendingShared = t;
+        } else if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getDataString() != null) {
+            pendingShared = i.getDataString(); // an Instagram link opened with Grabbit
         }
     }
 
@@ -417,6 +419,7 @@ public class MainActivity extends Activity {
             return new JSONObject()
                     .put("loggedIn", api.isLoggedIn())
                     .put("username", api.username())
+                    .put("expired", InstaApi.expired)
                     .toString();
         } catch (Exception e) {
             return "{}";
@@ -427,6 +430,30 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
             @Override public void run() { Toast.makeText(MainActivity.this, m, Toast.LENGTH_SHORT).show(); }
         });
+    }
+
+    private boolean jsAlive() {
+        return web != null && !isDestroyed() && !isFinishing();
+    }
+
+    private static final Object ORPHAN_LOCK = new Object();
+
+    /** A download finished while the page was gone (app closed): remember it so the history gets it on the next start. */
+    private void storeOrphan(String uri, boolean video, String thumb, JSONObject meta) {
+        try {
+            synchronized (ORPHAN_LOCK) {
+                android.content.SharedPreferences p = getSharedPreferences("orphans", MODE_PRIVATE);
+                JSONArray a = new JSONArray(p.getString("list", "[]"));
+                JSONObject o = new JSONObject();
+                o.put("u", uri);
+                o.put("k", video ? "video" : "image");
+                if (thumb != null && !thumb.isEmpty()) o.put("t", thumb);
+                if (meta != null) o.put("m", meta);
+                a.put(o);
+                while (a.length() > 60) a.remove(0);
+                p.edit().putString("list", a.toString()).apply();
+            }
+        } catch (Exception ignored) { }
     }
 
     private void callJs(final String fn, final String... args) {
@@ -535,6 +562,7 @@ public class MainActivity extends Activity {
                         out = new JSONObject().put("ok", true).put("data", d).toString();
                     } catch (InstaApi.ApiException e) {
                         out = err(e.code, e.getMessage());
+                        if ("expired".equals(e.code)) callJs("__state", stateJson());
                     } catch (java.io.IOException e) {
                         out = err("network", "Network error. Check your internet / VPN");
                     } catch (Throwable e) {
@@ -571,9 +599,16 @@ public class MainActivity extends Activity {
                         @Override public void run() {
                             callJs("__dl", id, "start", "");
                             try {
+                                boolean vid = "video".equals(it.optString("kind"));
                                 String saved = Downloader.save(MainActivity.this, it.getString("url"),
-                                        it.getString("name"), "video".equals(it.optString("kind")), it.optString("sub", ""));
+                                        it.getString("name"), vid, it.optString("sub", ""));
+                                boolean alive = jsAlive();
                                 callJs("__dl", id, "done", saved == null ? "" : saved);
+                                if (saved != null && !saved.isEmpty()) {
+                                    JSONObject info = Downloader.inspect(MainActivity.this, saved, vid);
+                                    callJs("__fileinfo", id, info.toString());
+                                    if (!alive || !jsAlive()) storeOrphan(saved, vid, info.optString("t"), it.optJSONObject("m"));
+                                }
                                 DlService.report(getApplicationContext(), true);
                             } catch (Throwable e) {
                                 callJs("__dl", id, "error", String.valueOf(e.getMessage()));
@@ -585,6 +620,17 @@ public class MainActivity extends Activity {
                     callJs("__dl", id, "error", "busy, try again");
                     DlService.report(getApplicationContext(), false);
                 }
+            }
+        }
+
+        /** Files that finished downloading while the app was closed (see storeOrphan). */
+        @JavascriptInterface
+        public String takeOrphans() {
+            synchronized (ORPHAN_LOCK) {
+                android.content.SharedPreferences p = getSharedPreferences("orphans", MODE_PRIVATE);
+                String s = p.getString("list", "[]");
+                p.edit().remove("list").apply();
+                return s;
             }
         }
 
